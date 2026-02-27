@@ -20,3 +20,17 @@ export function validateTime(value: string): boolean {
   const [h, m] = value.split(':').map(Number);
   return h >= 0 && h <= 23 && m >= 0 && m <= 59;
 }
+
+export function validateItems(items: unknown): boolean {
+  if (!Array.isArray(items) || items.length > 500) return false;
+  return items.every(item =>
+    typeof item === 'object' && item !== null &&
+    typeof item.name === 'string' && item.name.length > 0 &&
+    typeof item.category === 'string' &&
+    (item.type === 'Rental' || item.type === 'Sale') &&
+    typeof item.quantity === 'number' && item.quantity > 0 &&
+    typeof item.days === 'number' && item.days > 0 &&
+    typeof item.unit_price === 'number' && item.unit_price >= 0 &&
+    typeof item.total === 'number' && item.total >= 0
+  );
+}

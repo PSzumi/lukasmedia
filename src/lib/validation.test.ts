@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isValidUUID, validateDate, validateAmount, validateTime } from './validation';
+import { isValidUUID, validateDate, validateAmount, validateTime, validateItems } from './validation';
 
 describe('isValidUUID', () => {
   it('accepts valid UUID v4', () => {
@@ -102,5 +102,57 @@ describe('validateTime', () => {
 
   it('rejects invalid minutes', () => {
     expect(validateTime('10:60')).toBe(false);
+  });
+});
+
+describe('validateItems', () => {
+  it('accepts valid items array', () => {
+    expect(validateItems([
+      { name: 'LED Wall', category: 'Oświetlenie', type: 'Rental', quantity: 2, days: 3, unit_price: 500, total: 3000 },
+    ])).toBe(true);
+  });
+
+  it('accepts empty array', () => {
+    expect(validateItems([])).toBe(true);
+  });
+
+  it('accepts Sale type', () => {
+    expect(validateItems([
+      { name: 'Cable', category: 'Misc', type: 'Sale', quantity: 1, days: 1, unit_price: 50, total: 50 },
+    ])).toBe(true);
+  });
+
+  it('rejects non-array', () => {
+    expect(validateItems('not an array')).toBe(false);
+    expect(validateItems(null)).toBe(false);
+    expect(validateItems(123)).toBe(false);
+  });
+
+  it('rejects item missing name', () => {
+    expect(validateItems([
+      { name: '', category: 'X', type: 'Rental', quantity: 1, days: 1, unit_price: 10, total: 10 },
+    ])).toBe(false);
+  });
+
+  it('rejects invalid type', () => {
+    expect(validateItems([
+      { name: 'X', category: 'X', type: 'Lease', quantity: 1, days: 1, unit_price: 10, total: 10 },
+    ])).toBe(false);
+  });
+
+  it('rejects zero quantity', () => {
+    expect(validateItems([
+      { name: 'X', category: 'X', type: 'Rental', quantity: 0, days: 1, unit_price: 10, total: 0 },
+    ])).toBe(false);
+  });
+
+  it('rejects negative unit_price', () => {
+    expect(validateItems([
+      { name: 'X', category: 'X', type: 'Rental', quantity: 1, days: 1, unit_price: -5, total: -5 },
+    ])).toBe(false);
+  });
+
+  it('rejects missing fields', () => {
+    expect(validateItems([{ name: 'X' }])).toBe(false);
   });
 });

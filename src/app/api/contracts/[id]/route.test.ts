@@ -27,6 +27,12 @@ vi.mock('@/lib/contract-generator', () => ({
 
 vi.mock('@/lib/validation', async (importOriginal) => importOriginal());
 
+vi.mock('@/lib/auth', () => ({
+  requireAuth: vi.fn().mockResolvedValue({ role: 'admin' }),
+  requireAdmin: vi.fn().mockResolvedValue({ role: 'admin' }),
+  isAuthError: vi.fn().mockReturnValue(false),
+}));
+
 const { GET, PATCH, DELETE } = await import('./route');
 
 const mockParams = { params: { id: '550e8400-e29b-41d4-a716-446655440000' } };
@@ -35,6 +41,7 @@ const mockContract = {
   token: '550e8400-e29b-41d4-a716-446655440000',
   client_name: 'Jan',
   product: 'Test',
+  event_name: 'Test',
   amount: 100,
   status: 'draft',
 };
@@ -98,6 +105,39 @@ describe('PATCH /api/contracts/[id]', () => {
 
     const response = await PATCH(request, { params: { id: 'tok-1' } });
     expect(response.status).toBe(200);
+  });
+
+  it('accepts new rental fields', async () => {
+    singleResults.push({ data: { id: 'c-1' }, error: null });
+    singleResults.push({ data: { ...mockContract, time_start: '08:00', delivery_address: 'Hala' }, error: null });
+
+    const request = new NextRequest('http://localhost/api/contracts/tok-1', {
+      method: 'PATCH',
+      body: JSON.stringify({ time_start: '08:00', time_end: '20:00', delivery_address: 'Hala' }),
+    });
+
+    const response = await PATCH(request, { params: { id: 'tok-1' } });
+    expect(response.status).toBe(200);
+  });
+
+  it('returns 400 for invalid time format', async () => {
+    const request = new NextRequest('http://localhost/api/contracts/c-1', {
+      method: 'PATCH',
+      body: JSON.stringify({ time_start: '25:00' }),
+    });
+
+    const response = await PATCH(request, { params: { id: 'c-1' } });
+    expect(response.status).toBe(400);
+  });
+
+  it('returns 400 for invalid items', async () => {
+    const request = new NextRequest('http://localhost/api/contracts/c-1', {
+      method: 'PATCH',
+      body: JSON.stringify({ items: [{ name: '' }] }),
+    });
+
+    const response = await PATCH(request, { params: { id: 'c-1' } });
+    expect(response.status).toBe(400);
   });
 
   it('returns 400 for invalid amount', async () => {

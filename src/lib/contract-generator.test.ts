@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { renderContractHtml, generateContractHtml, saveContractHtml } from './contract-generator';
+import { renderContractHtml, generateContractHtml, saveContractHtml, numberToWords } from './contract-generator';
 
 // Mock supabase
 vi.mock('./supabase', () => {
@@ -90,44 +90,31 @@ describe('renderContractHtml', () => {
     const result = renderContractHtml(template, { ...baseData, contract_number: 'U/2026/001' });
     expect(result).toBe('U/2026/001');
   });
+});
 
-  // numberToWords tests (through renderContractHtml)
-  it('converts 0 to "zero PLN"', () => {
-    // renderContractHtml won't produce 0 normally but let's test through amount_words
-    const template = '{{amount_words}}';
-    // amount = 0 isn't meaningful but tests numberToWords
-    const result = renderContractHtml(template, { ...baseData, amount: 0 });
-    expect(result).toBe('zero');
+describe('numberToWords', () => {
+  it('converts 0 to "zero"', () => {
+    expect(numberToWords(0)).toBe('zero');
   });
 
   it('converts 15 to "piętnaście PLN"', () => {
-    const template = '{{amount_words}}';
-    const result = renderContractHtml(template, { ...baseData, amount: 15 });
-    expect(result).toBe('piętnaście PLN');
+    expect(numberToWords(15)).toBe('piętnaście PLN');
   });
 
   it('converts 100 to "sto PLN"', () => {
-    const template = '{{amount_words}}';
-    const result = renderContractHtml(template, { ...baseData, amount: 100 });
-    expect(result).toBe('sto PLN');
+    expect(numberToWords(100)).toBe('sto PLN');
   });
 
   it('converts 2345 to correct words', () => {
-    const template = '{{amount_words}}';
-    const result = renderContractHtml(template, { ...baseData, amount: 2345 });
-    expect(result).toBe('dwa tysiące trzysta czterdzieści pięć PLN');
+    expect(numberToWords(2345)).toBe('dwa tysiące trzysta czterdzieści pięć PLN');
   });
 
   it('converts 99.50 with decimal', () => {
-    const template = '{{amount_words}}';
-    const result = renderContractHtml(template, { ...baseData, amount: 99.50 });
-    expect(result).toBe('dziewięćdziesiąt dziewięć PLN 50/100');
+    expect(numberToWords(99.50)).toBe('dziewięćdziesiąt dziewięć PLN 50/100');
   });
 
   it('converts 1000 to "tysiąc PLN"', () => {
-    const template = '{{amount_words}}';
-    const result = renderContractHtml(template, { ...baseData, amount: 1000 });
-    expect(result).toBe('tysiąc PLN');
+    expect(numberToWords(1000)).toBe('tysiąc PLN');
   });
 });
 
@@ -136,7 +123,66 @@ describe('generateContractHtml', () => {
     vi.clearAllMocks();
   });
 
-  it('fetches template by template_id and renders', async () => {
+  it('generates rental HTML when event_name is set', async () => {
+    const contract = {
+      client_name: 'Firma ABC',
+      client_address: 'ul. Testowa 1',
+      client_nip: '1234567890',
+      product: 'Tetka',
+      event_name: 'Tetka na ratunek',
+      amount: 5000,
+      date_start: '2026-03-01',
+      date_end: '2026-03-05',
+      time_start: '08:00',
+      time_end: '20:00',
+      delivery_address: 'Hala Gdynia',
+      items: [
+        { name: 'LED Wall', category: 'Oświetlenie', type: 'Rental', quantity: 2, days: 5, unit_price: 500, total: 5000 },
+      ],
+    } as any;
+
+    const result = await generateContractHtml(contract);
+    expect(result).toContain('Umowa Najmu: Tetka na ratunek');
+    expect(result).toContain('CT MEDIA GROUP');
+    expect(result).toContain('LED Wall');
+    expect(result).toContain('Firma ABC');
+  });
+
+  it('generates rental HTML with items grouped by category', async () => {
+    const contract = {
+      client_name: 'Test',
+      event_name: 'Event',
+      product: 'Event',
+      date_start: '2026-01-01',
+      date_end: '2026-01-02',
+      items: [
+        { name: 'Item A', category: 'Cat1', type: 'Rental', quantity: 1, days: 1, unit_price: 100, total: 100 },
+        { name: 'Item B', category: 'Cat2', type: 'Sale', quantity: 1, days: 1, unit_price: 200, total: 200 },
+      ],
+    } as any;
+
+    const result = await generateContractHtml(contract);
+    expect(result).toContain('Cat1');
+    expect(result).toContain('Cat2');
+    expect(result).toContain('Item A');
+    expect(result).toContain('Item B');
+  });
+
+  it('shows placeholder when no items', async () => {
+    const contract = {
+      client_name: 'Test',
+      event_name: 'NoItems',
+      product: 'NoItems',
+      date_start: '2026-01-01',
+      date_end: '2026-01-02',
+      items: [],
+    } as any;
+
+    const result = await generateContractHtml(contract);
+    expect(result).toContain('Brak pozycji');
+  });
+
+  it('fetches template by template_id for legacy contracts', async () => {
     const templateHtml = '<p>{{client_name}}</p>';
     chain.single
       .mockResolvedValueOnce({ data: { id: 'tpl-1', html_content: templateHtml }, error: null });

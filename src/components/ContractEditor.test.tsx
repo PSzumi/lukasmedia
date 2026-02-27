@@ -13,7 +13,8 @@ const mockContract: Contract = {
   client_name: 'Jan Kowalski',
   client_address: 'ul. Testowa 1',
   client_nip: '1234567890',
-  product: 'Reklama online',
+  product: 'Tetka na ratunek',
+  event_name: 'Tetka na ratunek',
   amount: 1500,
   date_start: '2026-01-01',
   date_end: '2026-06-30',
@@ -26,6 +27,20 @@ const mockContract: Contract = {
   calendar_event_id: null,
   created_at: '2026-01-01T00:00:00Z',
   updated_at: '2026-01-01T00:00:00Z',
+  time_start: null,
+  time_end: null,
+  delivery_address: null,
+  client_designation: null,
+  offer_valid_until: null,
+  items: [],
+  equipment_value: null,
+  equipment_weight: null,
+  net_rental: null,
+  net_sales: null,
+  service_fees: null,
+  net_total: null,
+  tax_total: null,
+  gross_total: null,
 };
 
 describe('ContractEditor', () => {
@@ -39,8 +54,7 @@ describe('ContractEditor', () => {
   it('pre-fills form with contract data', () => {
     render(<ContractEditor {...defaultProps} />);
     expect(screen.getByDisplayValue('Jan Kowalski')).toBeInTheDocument();
-    expect(screen.getByDisplayValue('Reklama online')).toBeInTheDocument();
-    expect(screen.getByDisplayValue('1500')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('Tetka na ratunek')).toBeInTheDocument();
     expect(screen.getByDisplayValue('ul. Testowa 1')).toBeInTheDocument();
     expect(screen.getByDisplayValue('1234567890')).toBeInTheDocument();
   });
@@ -63,8 +77,7 @@ describe('ContractEditor', () => {
 
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
       client_name: 'Jan Kowalski',
-      product: 'Reklama online',
-      amount: 1500,
+      event_name: 'Tetka na ratunek',
     }));
   });
 
@@ -73,7 +86,7 @@ describe('ContractEditor', () => {
     const onApprove = vi.fn().mockResolvedValue(undefined);
     render(<ContractEditor {...defaultProps} onApprove={onApprove} />);
 
-    await user.click(screen.getByText('Zatwierdz i wyslij do klienta'));
+    await user.click(screen.getByText('Zatwierdź i wyślij do klienta'));
     expect(onApprove).toHaveBeenCalled();
   });
 
@@ -82,7 +95,7 @@ describe('ContractEditor', () => {
     const onReject = vi.fn();
     render(<ContractEditor {...defaultProps} onReject={onReject} />);
 
-    await user.click(screen.getByText('Odrzuc umowe'));
+    await user.click(screen.getByText('Odrzuć umowę'));
     expect(onReject).toHaveBeenCalled();
   });
 
@@ -104,9 +117,35 @@ describe('ContractEditor', () => {
     const onApprove = vi.fn().mockReturnValue(new Promise<void>(r => { resolve = r; }));
     render(<ContractEditor {...defaultProps} onApprove={onApprove} />);
 
-    await user.click(screen.getByText('Zatwierdz i wyslij do klienta'));
+    await user.click(screen.getByText('Zatwierdź i wyślij do klienta'));
     expect(screen.getByText('Zatwierdzanie...')).toBeInTheDocument();
 
     resolve!();
+  });
+
+  it('shows add item button', () => {
+    render(<ContractEditor {...defaultProps} />);
+    expect(screen.getByText('+ Dodaj pozycję')).toBeInTheDocument();
+  });
+
+  it('shows add from catalog button', () => {
+    render(<ContractEditor {...defaultProps} />);
+    expect(screen.getByText('+ Dodaj z katalogu')).toBeInTheDocument();
+  });
+
+  it('opens catalog picker when clicked', async () => {
+    const user = userEvent.setup();
+    // Mock fetch for categories and products
+    globalThis.fetch = vi.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ['Oświetlenie', 'Nagłośnienie'] })
+      .mockResolvedValueOnce({ ok: true, json: async () => [
+        { id: 'p-0', name: 'LED PAR', category: 'Oświetlenie', type: 'Rental', unit_price: 50, weight_kg: 2 },
+      ] });
+
+    render(<ContractEditor {...defaultProps} />);
+    await user.click(screen.getByText('+ Dodaj z katalogu'));
+
+    expect(screen.getByText('Katalog produktów')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Szukaj...')).toBeInTheDocument();
   });
 });

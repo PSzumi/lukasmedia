@@ -30,22 +30,22 @@ vi.mock('@/lib/supabase', () => ({
   supabase: { from: vi.fn(() => chain) },
 }));
 
-vi.mock('@/lib/contract-generator', () => ({
-  generateContractHtml: vi.fn().mockResolvedValue('<html>test</html>'),
-  saveContractHtml: vi.fn().mockResolvedValue('contracts/c-1.html'),
+const mockCreateContract = vi.fn();
+vi.mock('@/lib/create-contract', () => ({
+  createContract: (...args: unknown[]) => mockCreateContract(...args),
+  ContractValidationError: class extends Error {
+    constructor(msg: string) { super(msg); this.name = 'ContractValidationError'; }
+  },
 }));
 
-vi.mock('@/lib/validation', async (importOriginal) => importOriginal());
-
-vi.mock('@/lib/google-sheets', () => ({
-  appendContractRow: vi.fn(),
-}));
-
-vi.mock('uuid', () => ({
-  v4: vi.fn().mockReturnValue('mock-token-uuid'),
+vi.mock('@/lib/auth', () => ({
+  requireAuth: vi.fn().mockResolvedValue({ role: 'admin' }),
+  requireAdmin: vi.fn().mockResolvedValue({ role: 'admin' }),
+  isAuthError: vi.fn().mockReturnValue(false),
 }));
 
 const { GET, POST } = await import('./route');
+const { ContractValidationError } = await import('@/lib/create-contract');
 
 describe('GET /api/contracts', () => {
   beforeEach(() => {
@@ -95,16 +95,31 @@ describe('POST /api/contracts', () => {
     vi.clearAllMocks();
   });
 
-  it('creates contract with valid data', async () => {
+  it('creates contract via createContract()', async () => {
     const mockContract = {
-      id: 'c-new', token: 'mock-token-uuid', client_name: 'Jan',
-      product: 'Reklama', amount: 1500, date_start: '2026-01-01',
-      date_end: '2026-06-30', status: 'draft', salesperson_id: null,
-      created_at: '2026-01-01T00:00:00Z',
+      id: 'c-new', token: 'tok-1', client_name: 'Jan',
+      event_name: 'Tetka', amount: 1500, status: 'draft',
     };
-    chain.single
-      .mockResolvedValueOnce({ data: { id: 'tpl-1' }, error: null })
-      .mockResolvedValueOnce({ data: mockContract, error: null });
+    mockCreateContract.mockResolvedValueOnce(mockContract);
+
+    const request = new NextRequest('http://localhost/api/contracts', {
+      method: 'POST',
+      body: JSON.stringify({
+        client_name: 'Jan', event_name: 'Tetka', amount: 1500,
+        date_start: '2026-01-01', date_end: '2026-06-30',
+      }),
+    });
+
+    const response = await POST(request);
+    expect(response.status).toBe(201);
+    expect(mockCreateContract).toHaveBeenCalledWith(expect.objectContaining({
+      client_name: 'Jan',
+      event_name: 'Tetka',
+    }));
+  });
+
+  it('accepts product as fallback for event_name', async () => {
+    mockCreateContract.mockResolvedValueOnce({ id: 'c-new', event_name: 'Reklama' });
 
     const request = new NextRequest('http://localhost/api/contracts', {
       method: 'POST',
@@ -116,9 +131,14 @@ describe('POST /api/contracts', () => {
 
     const response = await POST(request);
     expect(response.status).toBe(201);
+    expect(mockCreateContract).toHaveBeenCalledWith(expect.objectContaining({
+      event_name: 'Reklama',
+    }));
   });
 
-  it('returns 400 for missing required fields', async () => {
+  it('returns 400 for validation errors', async () => {
+    mockCreateContract.mockRejectedValueOnce(new ContractValidationError('Brak wymaganych pól'));
+
     const request = new NextRequest('http://localhost/api/contracts', {
       method: 'POST',
       body: JSON.stringify({ client_name: 'Jan' }),
@@ -127,32 +147,22 @@ describe('POST /api/contracts', () => {
     const response = await POST(request);
     expect(response.status).toBe(400);
     const data = await response.json();
-    expect(data.error).toContain('Missing required fields');
+    expect(data.error).toContain('Brak wymaganych');
   });
 
-  it('returns 400 for invalid amount', async () => {
+  it('returns 500 for unexpected errors', async () => {
+    mockCreateContract.mockRejectedValueOnce(new Error('DB down'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
     const request = new NextRequest('http://localhost/api/contracts', {
       method: 'POST',
       body: JSON.stringify({
-        client_name: 'Jan', product: 'X', amount: -10,
+        client_name: 'Jan', event_name: 'X',
         date_start: '2026-01-01', date_end: '2026-06-30',
       }),
     });
 
     const response = await POST(request);
-    expect(response.status).toBe(400);
-  });
-
-  it('returns 400 for invalid date format', async () => {
-    const request = new NextRequest('http://localhost/api/contracts', {
-      method: 'POST',
-      body: JSON.stringify({
-        client_name: 'Jan', product: 'X', amount: 100,
-        date_start: '01-01-2026', date_end: '2026-06-30',
-      }),
-    });
-
-    const response = await POST(request);
-    expect(response.status).toBe(400);
+    expect(response.status).toBe(500);
   });
 });

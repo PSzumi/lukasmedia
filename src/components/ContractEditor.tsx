@@ -1,7 +1,16 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import type { Contract } from '@/lib/supabase';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import type { Contract, ContractItem } from '@/lib/supabase';
+
+interface CatalogProduct {
+  id: string;
+  name: string;
+  category: string;
+  type: 'Rental' | 'Sale';
+  unit_price: number;
+  weight_kg: number | null;
+}
 
 interface ContractEditorProps {
   contract: Contract;
@@ -9,6 +18,16 @@ interface ContractEditorProps {
   onApprove: () => Promise<void>;
   onReject: () => Promise<void>;
 }
+
+const EMPTY_ITEM: ContractItem = {
+  name: '',
+  category: '',
+  type: 'Rental',
+  quantity: 1,
+  days: 1,
+  unit_price: 0,
+  total: 0,
+};
 
 export default function ContractEditor({
   contract,
@@ -18,33 +37,188 @@ export default function ContractEditor({
 }: ContractEditorProps) {
   const [formData, setFormData] = useState({
     client_name: contract.client_name,
+    event_name: contract.event_name || contract.product || '',
     client_address: contract.client_address || '',
     client_nip: contract.client_nip || '',
-    product: contract.product,
-    amount: contract.amount.toString(),
+    client_phone: contract.client_phone || '',
+    client_designation: contract.client_designation || '',
+    delivery_address: contract.delivery_address || '',
+    offer_valid_until: contract.offer_valid_until || '',
     date_start: contract.date_start,
+    time_start: contract.time_start || '',
     date_end: contract.date_end,
+    time_end: contract.time_end || '',
+    equipment_value: contract.equipment_value?.toString() || '',
+    equipment_weight: contract.equipment_weight?.toString() || '',
+    net_rental: contract.net_rental?.toString() || '',
+    net_sales: contract.net_sales?.toString() || '',
+    service_fees: contract.service_fees?.toString() || '0',
+    net_total: contract.net_total?.toString() || '',
+    tax_total: contract.tax_total?.toString() || '',
+    gross_total: contract.gross_total?.toString() || '',
   });
+  const [items, setItems] = useState<ContractItem[]>(contract.items || []);
   const [saving, setSaving] = useState(false);
   const [approving, setApproving] = useState(false);
+  const [showItems, setShowItems] = useState((contract.items || []).length > 0);
 
-  // Re-sync form when contract prop changes (e.g. after save)
-  // updated_at changes whenever any field changes, so it's sufficient as a trigger
+  // Product catalog picker
+  const [showCatalog, setShowCatalog] = useState(false);
+  const [catalogCategories, setCatalogCategories] = useState<string[]>([]);
+  const [catalogProducts, setCatalogProducts] = useState<CatalogProduct[]>([]);
+  const [catalogCategory, setCatalogCategory] = useState('');
+  const [catalogSearch, setCatalogSearch] = useState('');
+  const [catalogLoading, setCatalogLoading] = useState(false);
+  const searchTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Re-sync form when contract prop changes
   useEffect(() => {
     setFormData({
       client_name: contract.client_name,
+      event_name: contract.event_name || contract.product || '',
       client_address: contract.client_address || '',
       client_nip: contract.client_nip || '',
-      product: contract.product,
-      amount: contract.amount.toString(),
+      client_phone: contract.client_phone || '',
+      client_designation: contract.client_designation || '',
+      delivery_address: contract.delivery_address || '',
+      offer_valid_until: contract.offer_valid_until || '',
       date_start: contract.date_start,
+      time_start: contract.time_start || '',
       date_end: contract.date_end,
+      time_end: contract.time_end || '',
+      equipment_value: contract.equipment_value?.toString() || '',
+      equipment_weight: contract.equipment_weight?.toString() || '',
+      net_rental: contract.net_rental?.toString() || '',
+      net_sales: contract.net_sales?.toString() || '',
+      service_fees: contract.service_fees?.toString() || '0',
+      net_total: contract.net_total?.toString() || '',
+      tax_total: contract.tax_total?.toString() || '',
+      gross_total: contract.gross_total?.toString() || '',
     });
+    setItems(contract.items || []);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [contract.id, contract.updated_at]);
 
+  // Auto-calculate pricing from items
+  const recalculate = useCallback((currentItems: ContractItem[], currentServiceFees: string) => {
+    const rentalTotal = currentItems.filter(i => i.type === 'Rental').reduce((s, i) => s + i.total, 0);
+    const salesTotal = currentItems.filter(i => i.type === 'Sale').reduce((s, i) => s + i.total, 0);
+    const fees = parseFloat(currentServiceFees) || 0;
+    const netTotal = rentalTotal + salesTotal + fees;
+    const taxTotal = Math.round(netTotal * 0.23 * 100) / 100;
+    const grossTotal = Math.round((netTotal + taxTotal) * 100) / 100;
+    const equipValue = currentItems.reduce((s, i) => s + (i.quantity * i.unit_price), 0);
+
+    setFormData(prev => ({
+      ...prev,
+      net_rental: rentalTotal.toFixed(2),
+      net_sales: salesTotal.toFixed(2),
+      net_total: netTotal.toFixed(2),
+      tax_total: taxTotal.toFixed(2),
+      gross_total: grossTotal.toFixed(2),
+      equipment_value: equipValue.toFixed(2),
+    }));
+  }, []);
+
   const handleChange = (field: string, value: string) => {
-    setFormData((prev) => ({ ...prev, [field]: value }));
+    setFormData(prev => ({ ...prev, [field]: value }));
+    if (field === 'service_fees') {
+      recalculate(items, value);
+    }
+  };
+
+  const handleItemChange = (index: number, field: keyof ContractItem, value: string | number) => {
+    setItems(prev => {
+      const updated = [...prev];
+      updated[index] = { ...updated[index], [field]: value };
+      // Auto-calculate item total
+      if (['quantity', 'days', 'unit_price'].includes(field)) {
+        updated[index].total = Math.round(updated[index].quantity * updated[index].days * updated[index].unit_price * 100) / 100;
+      }
+      recalculate(updated, formData.service_fees);
+      return updated;
+    });
+  };
+
+  const addItem = () => {
+    setItems(prev => [...prev, { ...EMPTY_ITEM }]);
+    setShowItems(true);
+  };
+
+  const removeItem = (index: number) => {
+    setItems(prev => {
+      const updated = prev.filter((_, i) => i !== index);
+      recalculate(updated, formData.service_fees);
+      return updated;
+    });
+  };
+
+  // Product catalog functions
+  const loadCategories = async () => {
+    try {
+      const res = await fetch('/api/products/categories');
+      if (res.ok) {
+        const data = await res.json();
+        setCatalogCategories(data);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const loadProducts = async (query: string, category: string) => {
+    setCatalogLoading(true);
+    try {
+      const params = new URLSearchParams();
+      if (query) params.set('q', query);
+      else if (category) params.set('category', category);
+      const res = await fetch(`/api/products?${params}`);
+      if (res.ok) {
+        setCatalogProducts(await res.json());
+      }
+    } catch {
+      // ignore
+    } finally {
+      setCatalogLoading(false);
+    }
+  };
+
+  const handleOpenCatalog = () => {
+    setShowCatalog(true);
+    loadCategories();
+    loadProducts('', '');
+  };
+
+  const handleCatalogSearch = (value: string) => {
+    setCatalogSearch(value);
+    if (searchTimeout.current) clearTimeout(searchTimeout.current);
+    searchTimeout.current = setTimeout(() => {
+      loadProducts(value, value ? '' : catalogCategory);
+    }, 300);
+  };
+
+  const handleCatalogCategory = (value: string) => {
+    setCatalogCategory(value);
+    setCatalogSearch('');
+    loadProducts('', value);
+  };
+
+  const addFromCatalog = (product: CatalogProduct) => {
+    const newItem: ContractItem = {
+      name: product.name,
+      category: product.category,
+      type: product.type,
+      quantity: 1,
+      days: 1,
+      unit_price: product.unit_price,
+      total: product.unit_price,
+    };
+    setItems(prev => {
+      const updated = [...prev, newItem];
+      recalculate(updated, formData.service_fees);
+      return updated;
+    });
+    setShowItems(true);
   };
 
   const handleSave = async () => {
@@ -52,13 +226,29 @@ export default function ContractEditor({
     try {
       await onSave({
         client_name: formData.client_name,
+        event_name: formData.event_name,
+        product: formData.event_name, // backwards compat
         client_address: formData.client_address || null,
         client_nip: formData.client_nip || null,
-        product: formData.product,
-        amount: parseFloat(formData.amount),
+        client_phone: formData.client_phone || null,
+        client_designation: formData.client_designation || null,
+        delivery_address: formData.delivery_address || null,
+        offer_valid_until: formData.offer_valid_until || null,
         date_start: formData.date_start,
+        time_start: formData.time_start || null,
         date_end: formData.date_end,
-      });
+        time_end: formData.time_end || null,
+        amount: parseFloat(formData.gross_total) || 0,
+        items,
+        equipment_value: parseFloat(formData.equipment_value) || null,
+        equipment_weight: parseFloat(formData.equipment_weight) || null,
+        net_rental: parseFloat(formData.net_rental) || null,
+        net_sales: parseFloat(formData.net_sales) || null,
+        service_fees: parseFloat(formData.service_fees) || null,
+        net_total: parseFloat(formData.net_total) || null,
+        tax_total: parseFloat(formData.tax_total) || null,
+        gross_total: parseFloat(formData.gross_total) || null,
+      } as Partial<Contract>);
     } finally {
       setSaving(false);
     }
@@ -73,122 +263,252 @@ export default function ContractEditor({
     }
   };
 
+  const inputCls = 'w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm';
+  const labelCls = 'block text-sm font-medium text-gray-700 mb-1';
+
   return (
-    <div className="bg-white shadow rounded-lg p-6">
-      <h2 className="text-lg font-semibold mb-4">Edycja umowy</h2>
+    <div className="bg-white shadow rounded-lg p-6 space-y-6">
+      <h2 className="text-lg font-semibold">Edycja umowy najmu</h2>
 
-      <div className="space-y-4">
+      {/* Client info */}
+      <div className="space-y-3">
+        <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wide">Klient</h3>
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
-            Imie i nazwisko klienta
-          </label>
-          <input
-            type="text"
-            value={formData.client_name}
-            onChange={(e) => handleChange('client_name', e.target.value)}
-            className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-          />
+          <label className={labelCls}>Nazwa firmy klienta</label>
+          <input type="text" value={formData.client_name} onChange={e => handleChange('client_name', e.target.value)} className={inputCls} />
         </div>
-
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
-            Produkt / Usluga
-          </label>
-          <input
-            type="text"
-            value={formData.product}
-            onChange={(e) => handleChange('product', e.target.value)}
-            className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-          />
+          <label className={labelCls}>Adres klienta</label>
+          <input type="text" value={formData.client_address} onChange={e => handleChange('client_address', e.target.value)} className={inputCls} />
         </div>
-
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
-            Kwota netto (PLN)
-          </label>
-          <input
-            type="number"
-            value={formData.amount}
-            onChange={(e) => handleChange('amount', e.target.value)}
-            className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-            step="0.01"
-            min="0"
-          />
-        </div>
-
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
-              Data rozpoczecia
-            </label>
-            <input
-              type="date"
-              value={formData.date_start}
-              onChange={(e) => handleChange('date_start', e.target.value)}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
+            <label className={labelCls}>NIP klienta</label>
+            <input type="text" value={formData.client_nip} onChange={e => handleChange('client_nip', e.target.value)} className={inputCls} placeholder="Opcjonalnie" />
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
-              Data zakonczenia
-            </label>
-            <input
-              type="date"
-              value={formData.date_end}
-              onChange={(e) => handleChange('date_end', e.target.value)}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
+            <label className={labelCls}>Oznaczenie klienta</label>
+            <input type="text" value={formData.client_designation} onChange={e => handleChange('client_designation', e.target.value)} className={inputCls} placeholder="Opcjonalnie" />
           </div>
         </div>
-
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
-            Adres klienta
-          </label>
-          <input
-            type="text"
-            value={formData.client_address}
-            onChange={(e) => handleChange('client_address', e.target.value)}
-            className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-          />
-        </div>
-
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
-            NIP klienta
-          </label>
-          <input
-            type="text"
-            value={formData.client_nip}
-            onChange={(e) => handleChange('client_nip', e.target.value)}
-            className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-            placeholder="Opcjonalnie"
-          />
+          <label className={labelCls}>Telefon klienta</label>
+          <input type="tel" value={formData.client_phone} onChange={e => handleChange('client_phone', e.target.value)} className={inputCls} placeholder="np. 48500123456" />
         </div>
       </div>
 
-      <div className="mt-6 flex flex-col gap-3">
-        <button
-          onClick={handleSave}
-          disabled={saving}
-          className="w-full px-4 py-2 text-sm font-medium text-white bg-gray-600 rounded-md hover:bg-gray-700 disabled:opacity-50"
-        >
+      {/* Event & rental period */}
+      <div className="space-y-3">
+        <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wide">Wydarzenie</h3>
+        <div>
+          <label className={labelCls}>Nazwa wydarzenia</label>
+          <input type="text" value={formData.event_name} onChange={e => handleChange('event_name', e.target.value)} className={inputCls} />
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className={labelCls}>Data rozpoczęcia</label>
+            <input type="date" value={formData.date_start} onChange={e => handleChange('date_start', e.target.value)} className={inputCls} />
+          </div>
+          <div>
+            <label className={labelCls}>Godzina rozpoczęcia</label>
+            <input type="time" value={formData.time_start} onChange={e => handleChange('time_start', e.target.value)} className={inputCls} />
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className={labelCls}>Data zakończenia</label>
+            <input type="date" value={formData.date_end} onChange={e => handleChange('date_end', e.target.value)} className={inputCls} />
+          </div>
+          <div>
+            <label className={labelCls}>Godzina zakończenia</label>
+            <input type="time" value={formData.time_end} onChange={e => handleChange('time_end', e.target.value)} className={inputCls} />
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className={labelCls}>Adres dostawy</label>
+            <input type="text" value={formData.delivery_address} onChange={e => handleChange('delivery_address', e.target.value)} className={inputCls} placeholder="Opcjonalnie" />
+          </div>
+          <div>
+            <label className={labelCls}>Oferta ważna do</label>
+            <input type="date" value={formData.offer_valid_until} onChange={e => handleChange('offer_valid_until', e.target.value)} className={inputCls} />
+          </div>
+        </div>
+      </div>
+
+      {/* Items */}
+      <div className="space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wide">Pozycje cennika</h3>
+          <button onClick={() => setShowItems(!showItems)} className="text-xs text-blue-600 hover:text-blue-800">
+            {showItems ? 'Zwiń' : 'Rozwiń'} ({items.length})
+          </button>
+        </div>
+
+        {showItems && (
+          <div className="space-y-2">
+            {items.map((item, i) => (
+              <div key={i} className="border border-gray-200 rounded-md p-3 space-y-2 bg-gray-50">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-gray-500">Pozycja {i + 1}</span>
+                  <button onClick={() => removeItem(i)} className="text-xs text-red-600 hover:text-red-800">Usuń</button>
+                </div>
+                <input type="text" placeholder="Nazwa elementu" value={item.name} onChange={e => handleItemChange(i, 'name', e.target.value)} className={inputCls} />
+                <div className="grid grid-cols-2 gap-2">
+                  <input type="text" placeholder="Kategoria" value={item.category} onChange={e => handleItemChange(i, 'category', e.target.value)} className={inputCls} />
+                  <select value={item.type} onChange={e => handleItemChange(i, 'type', e.target.value)} className={inputCls}>
+                    <option value="Rental">Najem</option>
+                    <option value="Sale">Sprzedaż</option>
+                  </select>
+                </div>
+                <div className="grid grid-cols-4 gap-2">
+                  <div>
+                    <label className="text-xs text-gray-500">Ilość</label>
+                    <input type="number" min="1" value={item.quantity} onChange={e => handleItemChange(i, 'quantity', parseFloat(e.target.value) || 0)} className={inputCls} />
+                  </div>
+                  <div>
+                    <label className="text-xs text-gray-500">Dni</label>
+                    <input type="number" min="1" value={item.days} onChange={e => handleItemChange(i, 'days', parseFloat(e.target.value) || 0)} className={inputCls} />
+                  </div>
+                  <div>
+                    <label className="text-xs text-gray-500">Cena jedn.</label>
+                    <input type="number" min="0" step="0.01" value={item.unit_price} onChange={e => handleItemChange(i, 'unit_price', parseFloat(e.target.value) || 0)} className={inputCls} />
+                  </div>
+                  <div>
+                    <label className="text-xs text-gray-500">Suma</label>
+                    <input type="number" value={item.total} readOnly className={`${inputCls} bg-gray-100`} />
+                  </div>
+                </div>
+              </div>
+            ))}
+            <div className="flex gap-2">
+              <button onClick={addItem} className="flex-1 px-3 py-2 text-sm text-blue-600 border border-dashed border-blue-300 rounded-md hover:bg-blue-50">
+                + Dodaj pozycję
+              </button>
+              <button onClick={handleOpenCatalog} className="flex-1 px-3 py-2 text-sm text-green-600 border border-dashed border-green-300 rounded-md hover:bg-green-50">
+                + Dodaj z katalogu
+              </button>
+            </div>
+          </div>
+        )}
+
+        {!showItems && (
+          <div className="flex gap-2">
+            <button onClick={addItem} className="flex-1 px-3 py-2 text-sm text-blue-600 border border-dashed border-blue-300 rounded-md hover:bg-blue-50">
+              + Dodaj pozycję
+            </button>
+            <button onClick={handleOpenCatalog} className="flex-1 px-3 py-2 text-sm text-green-600 border border-dashed border-green-300 rounded-md hover:bg-green-50">
+              + Dodaj z katalogu
+            </button>
+          </div>
+        )}
+
+        {/* Product catalog picker */}
+        {showCatalog && (
+          <div className="border border-green-200 rounded-md p-3 bg-green-50 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-medium text-green-800">Katalog produktów</span>
+              <button onClick={() => setShowCatalog(false)} className="text-xs text-gray-500 hover:text-gray-700">Zamknij</button>
+            </div>
+            <div className="flex gap-2">
+              <select
+                value={catalogCategory}
+                onChange={e => handleCatalogCategory(e.target.value)}
+                className="px-2 py-1.5 border border-gray-300 rounded-md text-sm flex-shrink-0"
+              >
+                <option value="">Wszystkie kategorie</option>
+                {catalogCategories.map(c => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </select>
+              <input
+                type="text"
+                placeholder="Szukaj..."
+                value={catalogSearch}
+                onChange={e => handleCatalogSearch(e.target.value)}
+                className="flex-1 px-2 py-1.5 border border-gray-300 rounded-md text-sm"
+              />
+            </div>
+            <div className="max-h-48 overflow-y-auto space-y-1">
+              {catalogLoading && <p className="text-xs text-gray-500 text-center py-2">Ładowanie...</p>}
+              {!catalogLoading && catalogProducts.length === 0 && (
+                <p className="text-xs text-gray-500 text-center py-2">Brak produktów</p>
+              )}
+              {!catalogLoading && catalogProducts.map(p => (
+                <div key={p.id} className="flex items-center justify-between bg-white rounded px-2 py-1.5 text-sm">
+                  <div>
+                    <span className="font-medium">{p.name}</span>
+                    <span className="text-gray-400 ml-2">{p.category}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-gray-600 text-xs">{p.unit_price.toFixed(2)} zł</span>
+                    <button
+                      onClick={() => addFromCatalog(p)}
+                      className="px-2 py-0.5 text-xs bg-green-600 text-white rounded hover:bg-green-700"
+                    >
+                      Dodaj
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Pricing summary */}
+      <div className="space-y-3">
+        <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wide">Podsumowanie cenowe</h3>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className={labelCls}>Wartość sprzętu (zł)</label>
+            <input type="number" step="0.01" value={formData.equipment_value} readOnly className={`${inputCls} bg-gray-100`} />
+          </div>
+          <div>
+            <label className={labelCls}>Waga (kg)</label>
+            <input type="number" step="0.01" value={formData.equipment_weight} onChange={e => handleChange('equipment_weight', e.target.value)} className={inputCls} />
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className={labelCls}>Netto wynajem</label>
+            <input type="number" step="0.01" value={formData.net_rental} readOnly className={`${inputCls} bg-gray-100`} />
+          </div>
+          <div>
+            <label className={labelCls}>Netto sprzedaż</label>
+            <input type="number" step="0.01" value={formData.net_sales} readOnly className={`${inputCls} bg-gray-100`} />
+          </div>
+        </div>
+        <div className="grid grid-cols-3 gap-3">
+          <div>
+            <label className={labelCls}>Opłaty serwisowe</label>
+            <input type="number" step="0.01" value={formData.service_fees} onChange={e => handleChange('service_fees', e.target.value)} className={inputCls} />
+          </div>
+          <div>
+            <label className={labelCls}>Netto łącznie</label>
+            <input type="number" step="0.01" value={formData.net_total} readOnly className={`${inputCls} bg-gray-100`} />
+          </div>
+          <div>
+            <label className={labelCls}>Podatek (23%)</label>
+            <input type="number" step="0.01" value={formData.tax_total} readOnly className={`${inputCls} bg-gray-100`} />
+          </div>
+        </div>
+        <div>
+          <label className={`${labelCls} font-bold`}>Brutto łącznie (zł)</label>
+          <input type="number" step="0.01" value={formData.gross_total} readOnly className={`${inputCls} bg-gray-100 font-bold`} />
+        </div>
+      </div>
+
+      {/* Actions */}
+      <div className="flex flex-col gap-3">
+        <button onClick={handleSave} disabled={saving} className="w-full px-4 py-2 text-sm font-medium text-white bg-gray-600 rounded-md hover:bg-gray-700 disabled:opacity-50">
           {saving ? 'Zapisywanie...' : 'Zapisz zmiany i regeneruj'}
         </button>
-
-        <button
-          onClick={handleApprove}
-          disabled={approving}
-          className="w-full px-4 py-2 text-sm font-medium text-white bg-green-600 rounded-md hover:bg-green-700 disabled:opacity-50"
-        >
-          {approving ? 'Zatwierdzanie...' : 'Zatwierdz i wyslij do klienta'}
+        <button onClick={handleApprove} disabled={approving} className="w-full px-4 py-2 text-sm font-medium text-white bg-green-600 rounded-md hover:bg-green-700 disabled:opacity-50">
+          {approving ? 'Zatwierdzanie...' : 'Zatwierdź i wyślij do klienta'}
         </button>
-
-        <button
-          onClick={onReject}
-          className="w-full px-4 py-2 text-sm font-medium text-red-600 bg-white border border-red-300 rounded-md hover:bg-red-50"
-        >
-          Odrzuc umowe
+        <button onClick={onReject} className="w-full px-4 py-2 text-sm font-medium text-red-600 bg-white border border-red-300 rounded-md hover:bg-red-50">
+          Odrzuć umowę
         </button>
       </div>
     </div>

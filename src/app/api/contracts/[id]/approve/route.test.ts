@@ -27,6 +27,12 @@ vi.mock('@/lib/google-sheets', () => ({
   updateContractRow: vi.fn(),
 }));
 
+vi.mock('@/lib/auth', () => ({
+  requireAuth: vi.fn().mockResolvedValue({ role: 'admin' }),
+  requireAdmin: vi.fn().mockResolvedValue({ role: 'admin' }),
+  isAuthError: vi.fn().mockReturnValue(false),
+}));
+
 const { sendWhatsAppMessage } = await import('@/lib/whatsapp') as any;
 const { updateContractRow } = await import('@/lib/google-sheets') as any;
 const { POST } = await import('./route');
@@ -43,10 +49,12 @@ describe('POST /api/contracts/[id]/approve', () => {
     singleResults.push({
       data: {
         id: 'c-1', token: 'tok-1', status: 'draft',
-        client_name: 'Jan', salespeople: { phone: '48123' },
+        client_name: 'Jan', event_name: 'Tetka', product: 'Tetka',
+        salespeople: { phone: '48123' },
       },
       error: null,
     });
+    singleResults.push({ data: { id: 'c-1' }, error: null }); // atomic update
 
     const request = new NextRequest('http://localhost', { method: 'POST' });
     const response = await POST(request, { params: { id: validUuid } });
@@ -61,17 +69,19 @@ describe('POST /api/contracts/[id]/approve', () => {
     singleResults.push({
       data: {
         id: 'c-1', token: 'tok-1', status: 'draft',
-        client_name: 'Jan', salespeople: { phone: '48999' },
+        client_name: 'Jan', event_name: 'Tetka', product: 'Tetka',
+        salespeople: { phone: '48999' },
       },
       error: null,
     });
+    singleResults.push({ data: { id: 'c-1' }, error: null }); // atomic update
 
     const request = new NextRequest('http://localhost', { method: 'POST' });
     await POST(request, { params: { id: validUuid } });
 
     expect(sendWhatsAppMessage).toHaveBeenCalledWith(
       '48999',
-      expect.stringContaining('Umowa zatwierdzona')
+      expect.stringContaining('Umowa najmu zatwierdzona')
     );
   });
 
@@ -80,6 +90,7 @@ describe('POST /api/contracts/[id]/approve', () => {
       data: { id: 'c-1', token: 'tok-1', status: 'draft', client_name: 'Jan' },
       error: null,
     });
+    singleResults.push({ data: { id: 'c-1' }, error: null }); // atomic update
 
     const request = new NextRequest('http://localhost', { method: 'POST' });
     await POST(request, { params: { id: validUuid } });
@@ -111,6 +122,47 @@ describe('POST /api/contracts/[id]/approve', () => {
     const response = await POST(request, { params: { id: validUuid } });
     expect(response.status).toBe(400);
     const data = await response.json();
-    expect(data.error).toContain('cannot be approved');
+    expect(data.error).toContain('Nie można zatwierdzić umowy');
+  });
+
+  it('sends WhatsApp to client when client_phone exists', async () => {
+    singleResults.push({
+      data: {
+        id: 'c-1', token: 'tok-1', status: 'draft',
+        client_name: 'Jan', event_name: 'Tetka', product: 'Tetka',
+        client_phone: '48500111222',
+        salespeople: { phone: '48999' },
+      },
+      error: null,
+    });
+    singleResults.push({ data: { id: 'c-1' }, error: null }); // atomic update
+
+    const request = new NextRequest('http://localhost', { method: 'POST' });
+    await POST(request, { params: { id: validUuid } });
+
+    expect(sendWhatsAppMessage).toHaveBeenCalledTimes(2);
+    expect(sendWhatsAppMessage).toHaveBeenCalledWith(
+      '48500111222',
+      expect.stringContaining('gotowa do podpisu')
+    );
+  });
+
+  it('does not send to client when client_phone is null', async () => {
+    singleResults.push({
+      data: {
+        id: 'c-1', token: 'tok-1', status: 'draft',
+        client_name: 'Jan', event_name: 'Tetka', product: 'Tetka',
+        client_phone: null,
+        salespeople: { phone: '48999' },
+      },
+      error: null,
+    });
+    singleResults.push({ data: { id: 'c-1' }, error: null }); // atomic update
+
+    const request = new NextRequest('http://localhost', { method: 'POST' });
+    await POST(request, { params: { id: validUuid } });
+
+    expect(sendWhatsAppMessage).toHaveBeenCalledTimes(1);
+    expect(sendWhatsAppMessage).toHaveBeenCalledWith('48999', expect.any(String));
   });
 });

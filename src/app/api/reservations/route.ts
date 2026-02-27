@@ -2,9 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { supabase } from '@/lib/supabase';
 import { validateDate, validateTime } from '@/lib/validation';
 import { createCalendarEvent, updateCalendarEvent, deleteCalendarEvent } from '@/lib/google-calendar';
+import { requireAuth, isAuthError } from '@/lib/auth';
 
 // GET: List reservations
 export async function GET(request: NextRequest) {
+  const auth = await requireAuth();
+  if (isAuthError(auth)) return auth;
   const searchParams = request.nextUrl.searchParams;
   const client_name = searchParams.get('client_name');
   const date = searchParams.get('date');
@@ -26,7 +29,8 @@ export async function GET(request: NextRequest) {
   const { data, error } = await query;
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    console.error('Reservations error:', error);
+    return NextResponse.json({ error: 'Wewnętrzny błąd serwera' }, { status: 500 });
   }
 
   return NextResponse.json(data);
@@ -34,23 +38,26 @@ export async function GET(request: NextRequest) {
 
 // POST: Create reservation
 export async function POST(request: NextRequest) {
+  const authP = await requireAuth();
+  if (isAuthError(authP)) return authP;
+
   try {
     const body = await request.json();
     const { client_name, date, time, description, salesperson_id } = body;
 
     if (!client_name || !date || !time) {
       return NextResponse.json(
-        { error: 'Missing required fields: client_name, date, time' },
+        { error: 'Brak wymaganych pól: nazwa klienta, data, godzina' },
         { status: 400 }
       );
     }
 
     if (!validateDate(date)) {
-      return NextResponse.json({ error: 'Invalid date format, expected YYYY-MM-DD' }, { status: 400 });
+      return NextResponse.json({ error: 'Nieprawidłowy format daty, oczekiwany RRRR-MM-DD' }, { status: 400 });
     }
 
     if (!validateTime(time)) {
-      return NextResponse.json({ error: 'Invalid time format, expected HH:MM' }, { status: 400 });
+      return NextResponse.json({ error: 'Nieprawidłowy format godziny, oczekiwany GG:MM' }, { status: 400 });
     }
 
     // Create reservation in DB
@@ -68,7 +75,8 @@ export async function POST(request: NextRequest) {
       .single();
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      console.error('Reservations error:', error);
+    return NextResponse.json({ error: 'Wewnętrzny błąd serwera' }, { status: 500 });
     }
 
     // Create Google Calendar event
@@ -98,19 +106,22 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json(reservation, { status: 201 });
   } catch (error) {
-    console.error('Create reservation error:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    console.error('Błąd tworzenia rezerwacji:', error);
+    return NextResponse.json({ error: 'Wewnętrzny błąd serwera' }, { status: 500 });
   }
 }
 
 // PATCH: Update reservation
 export async function PATCH(request: NextRequest) {
+  const authPa = await requireAuth();
+  if (isAuthError(authPa)) return authPa;
+
   try {
     const body = await request.json();
     const { id, date, time, description } = body;
 
     if (!id) {
-      return NextResponse.json({ error: 'Reservation ID is required' }, { status: 400 });
+      return NextResponse.json({ error: 'ID rezerwacji jest wymagane' }, { status: 400 });
     }
 
     const updates: Record<string, unknown> = { updated_at: new Date().toISOString() };
@@ -126,7 +137,8 @@ export async function PATCH(request: NextRequest) {
       .single();
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      console.error('Reservations error:', error);
+    return NextResponse.json({ error: 'Wewnętrzny błąd serwera' }, { status: 500 });
     }
 
     // Update Google Calendar event
@@ -152,17 +164,19 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json(reservation);
   } catch (error) {
     console.error('Update reservation error:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return NextResponse.json({ error: 'Wewnętrzny błąd serwera' }, { status: 500 });
   }
 }
 
 // DELETE: Cancel reservation
 export async function DELETE(request: NextRequest) {
+  const authD = await requireAuth();
+  if (isAuthError(authD)) return authD;
   const searchParams = request.nextUrl.searchParams;
   const id = searchParams.get('id');
 
   if (!id) {
-    return NextResponse.json({ error: 'Reservation ID is required' }, { status: 400 });
+    return NextResponse.json({ error: 'ID rezerwacji jest wymagane' }, { status: 400 });
   }
 
   const { data: reservation } = await supabase
@@ -177,7 +191,8 @@ export async function DELETE(request: NextRequest) {
     .eq('id', id);
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    console.error('Reservations error:', error);
+    return NextResponse.json({ error: 'Wewnętrzny błąd serwera' }, { status: 500 });
   }
 
   // Delete Google Calendar event

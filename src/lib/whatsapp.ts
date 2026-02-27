@@ -27,24 +27,40 @@ export interface WebhookPayload {
 }
 
 export async function sendWhatsAppMessage(to: string, text: string): Promise<void> {
-  const response = await fetch(GRAPH_API_URL, {
-    method: 'POST',
-    headers: {
-      'Authorization': `Bearer ${WHATSAPP_TOKEN}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      messaging_product: 'whatsapp',
-      to,
-      type: 'text',
-      text: { body: text },
-    }),
-  });
+  // Validate phone number
+  if (!/^\d{10,15}$/.test(to)) {
+    throw new Error(`Invalid phone number format: ${to}`);
+  }
 
-  if (!response.ok) {
-    const error = await response.text();
-    console.error('WhatsApp API error:', error);
-    throw new Error(`WhatsApp API error: ${response.status}`);
+  // Truncate text to prevent abuse (WhatsApp limit is 4096 chars)
+  const safeText = text.substring(0, 4096);
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15000);
+
+  try {
+    const response = await fetch(GRAPH_API_URL, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${WHATSAPP_TOKEN}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        messaging_product: 'whatsapp',
+        to,
+        type: 'text',
+        text: { body: safeText },
+      }),
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      const status = response.status;
+      console.error(`WhatsApp API error: ${status}`);
+      throw new Error(`WhatsApp API error: ${status}`);
+    }
+  } finally {
+    clearTimeout(timeout);
   }
 }
 

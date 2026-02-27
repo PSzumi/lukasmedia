@@ -52,8 +52,9 @@ const validSignature = 'data:image/png;base64,iVBORw0KGgo=';
 
 const sentContract = {
   id: 'c-1', token: 'tok-1', status: 'sent',
-  client_name: 'Jan', product: 'Test', amount: 100,
+  client_name: 'Jan', product: 'Tetka', event_name: 'Tetka', amount: 100,
   date_start: '2026-01-01', date_end: '2026-12-31',
+  time_start: '08:00', time_end: '20:00',
   salespeople: { phone: '48123', name: 'Marek' },
 };
 
@@ -64,7 +65,8 @@ describe('POST /api/contracts/[id]/sign', () => {
   });
 
   it('transitions sent to signed', async () => {
-    singleResults.push({ data: sentContract, error: null });
+    singleResults.push({ data: sentContract, error: null }); // contract lookup
+    singleResults.push({ data: { id: 'c-1' }, error: null }); // atomic update
 
     const request = new NextRequest('http://localhost', {
       method: 'POST',
@@ -96,7 +98,7 @@ describe('POST /api/contracts/[id]/sign', () => {
     const response = await POST(request, { params: { id: validUuid } });
     expect(response.status).toBe(400);
     const data = await response.json();
-    expect(data.error).toContain('Signature is required');
+    expect(data.error).toContain('Podpis jest wymagany');
   });
 
   it('returns 400 for invalid signature format', async () => {
@@ -108,7 +110,7 @@ describe('POST /api/contracts/[id]/sign', () => {
     const response = await POST(request, { params: { id: validUuid } });
     expect(response.status).toBe(400);
     const data = await response.json();
-    expect(data.error).toContain('Invalid signature format');
+    expect(data.error).toContain('Nieprawidłowy format podpisu');
   });
 
   it('returns 400 when contract is not in sent status', async () => {
@@ -122,7 +124,7 @@ describe('POST /api/contracts/[id]/sign', () => {
     const response = await POST(request, { params: { id: validUuid } });
     expect(response.status).toBe(400);
     const data = await response.json();
-    expect(data.error).toContain('cannot be signed');
+    expect(data.error).toContain('Nie można podpisać umowy');
   });
 
   it('returns 404 when contract not found', async () => {
@@ -138,7 +140,8 @@ describe('POST /api/contracts/[id]/sign', () => {
   });
 
   it('saves signature to Storage', async () => {
-    singleResults.push({ data: { ...sentContract, salespeople: null }, error: null });
+    singleResults.push({ data: { ...sentContract, salespeople: null }, error: null }); // contract lookup
+    singleResults.push({ data: { id: 'c-1' }, error: null }); // atomic update
 
     const request = new NextRequest('http://localhost', {
       method: 'POST',
@@ -154,8 +157,9 @@ describe('POST /api/contracts/[id]/sign', () => {
     );
   });
 
-  it('creates Google Calendar event', async () => {
-    singleResults.push({ data: { ...sentContract, salespeople: null }, error: null });
+  it('creates Google Calendar event with rental details', async () => {
+    singleResults.push({ data: { ...sentContract, salespeople: null }, error: null }); // contract lookup
+    singleResults.push({ data: { id: 'c-1' }, error: null }); // atomic update
 
     const request = new NextRequest('http://localhost', {
       method: 'POST',
@@ -164,14 +168,17 @@ describe('POST /api/contracts/[id]/sign', () => {
 
     await POST(request, { params: { id: validUuid } });
     expect(createCalendarEvent).toHaveBeenCalledWith(expect.objectContaining({
-      summary: expect.stringContaining('Jan'),
+      summary: expect.stringContaining('Najem'),
       startDate: '2026-01-01',
       endDate: '2026-12-31',
+      startTime: '08:00',
+      endTime: '20:00',
     }));
   });
 
   it('updates Google Sheets', async () => {
-    singleResults.push({ data: { ...sentContract, salespeople: null }, error: null });
+    singleResults.push({ data: { ...sentContract, salespeople: null }, error: null }); // contract lookup
+    singleResults.push({ data: { id: 'c-1' }, error: null }); // atomic update
 
     const request = new NextRequest('http://localhost', {
       method: 'POST',

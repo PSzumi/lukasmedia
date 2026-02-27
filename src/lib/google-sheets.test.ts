@@ -28,18 +28,21 @@ describe('appendContractRow', () => {
     vi.clearAllMocks();
   });
 
-  it('appends row with 14 columns', async () => {
+  it('appends row with 17 columns (A:Q)', async () => {
     mockAppend.mockResolvedValueOnce({});
 
     await appendContractRow({
       id: 'c-1',
       clientName: 'Jan',
-      product: 'Reklama',
+      eventName: 'Tetka',
       amount: 1500,
       dateStart: '2026-01-01',
       dateEnd: '2026-06-30',
+      timeStart: '08:00',
+      timeEnd: '20:00',
       clientAddress: 'ul. Testowa',
       clientNip: '1234567890',
+      deliveryAddress: 'Hala Gdynia',
       salespersonName: 'Marek',
       status: 'draft',
       reviewLink: 'https://app.test.com/contract/abc/review',
@@ -50,9 +53,14 @@ describe('appendContractRow', () => {
 
     expect(mockAppend).toHaveBeenCalledWith(expect.objectContaining({
       spreadsheetId: 'test-spreadsheet-id',
-      range: 'A:N',
+      range: 'A:Q',
       requestBody: {
-        values: [['c-1', 'Jan', 'Reklama', 1500, '2026-01-01', '2026-06-30', 'ul. Testowa', '1234567890', 'Marek', 'draft', 'https://app.test.com/contract/abc/review', '', '2026-01-01T00:00:00Z', '']],
+        values: [[
+          'c-1', 'Jan', 'Tetka', 1500, '2026-01-01', '2026-06-30',
+          'ul. Testowa', '1234567890', 'Marek', 'draft',
+          'https://app.test.com/contract/abc/review', '',
+          '2026-01-01T00:00:00Z', '', '08:00', '20:00', 'Hala Gdynia',
+        ]],
       },
     }));
   });
@@ -63,12 +71,15 @@ describe('appendContractRow', () => {
     await appendContractRow({
       id: 'c-2',
       clientName: 'Jan',
-      product: 'X',
+      eventName: 'X',
       amount: 100,
       dateStart: '2026-01-01',
       dateEnd: '2026-12-31',
+      timeStart: null,
+      timeEnd: null,
       clientAddress: null,
       clientNip: null,
+      deliveryAddress: null,
       salespersonName: null,
       status: 'draft',
       reviewLink: 'https://link',
@@ -83,6 +94,9 @@ describe('appendContractRow', () => {
     expect(row[8]).toBe('');  // salespersonName
     expect(row[11]).toBe(''); // signLink
     expect(row[13]).toBe(''); // signedAt
+    expect(row[14]).toBe(''); // timeStart
+    expect(row[15]).toBe(''); // timeEnd
+    expect(row[16]).toBe(''); // deliveryAddress
   });
 
   it('catches and logs errors without throwing', async () => {
@@ -90,8 +104,9 @@ describe('appendContractRow', () => {
     mockAppend.mockRejectedValueOnce(new Error('Sheets error'));
 
     await appendContractRow({
-      id: 'c-3', clientName: 'X', product: 'Y', amount: 1,
-      dateStart: 'd', dateEnd: 'd', clientAddress: null, clientNip: null,
+      id: 'c-3', clientName: 'X', eventName: 'Y', amount: 1,
+      dateStart: 'd', dateEnd: 'd', timeStart: null, timeEnd: null,
+      clientAddress: null, clientNip: null, deliveryAddress: null,
       salespersonName: null, status: 's', reviewLink: 'r',
       signLink: null, createdAt: 'c', signedAt: null,
     });

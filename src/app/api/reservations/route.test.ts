@@ -29,6 +29,12 @@ vi.mock('@/lib/google-calendar', () => ({
   deleteCalendarEvent: vi.fn().mockResolvedValue(undefined),
 }));
 
+vi.mock('@/lib/auth', () => ({
+  requireAuth: vi.fn().mockResolvedValue({ role: 'admin' }),
+  requireAdmin: vi.fn().mockResolvedValue({ role: 'admin' }),
+  isAuthError: vi.fn().mockReturnValue(false),
+}));
+
 const { createCalendarEvent, deleteCalendarEvent } = await import('@/lib/google-calendar') as any;
 const { GET, POST, PATCH, DELETE } = await import('./route');
 

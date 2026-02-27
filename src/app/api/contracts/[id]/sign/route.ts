@@ -15,18 +15,23 @@ export async function POST(
     const { id } = params;
 
     if (!isValidUUID(id)) {
-      return NextResponse.json({ error: 'Invalid contract ID format' }, { status: 400 });
+      return NextResponse.json({ error: 'Nieprawidłowy format ID umowy' }, { status: 400 });
     }
 
     const body = await request.json();
     const { signature_image, scroll_completed_at } = body;
 
     if (!signature_image) {
-      return NextResponse.json({ error: 'Signature is required' }, { status: 400 });
+      return NextResponse.json({ error: 'Podpis jest wymagany' }, { status: 400 });
     }
 
-    if (typeof signature_image !== 'string' || !signature_image.startsWith('data:image/')) {
-      return NextResponse.json({ error: 'Invalid signature format' }, { status: 400 });
+    if (typeof signature_image !== 'string' || !signature_image.startsWith('data:image/png;base64,')) {
+      return NextResponse.json({ error: 'Nieprawidłowy format podpisu' }, { status: 400 });
+    }
+
+    // Validate signature size (max ~1MB base64)
+    if (signature_image.length > 1_500_000) {
+      return NextResponse.json({ error: 'Podpis jest zbyt duży' }, { status: 400 });
     }
 
     // Find contract
@@ -37,12 +42,12 @@ export async function POST(
       .single();
 
     if (findError || !contract) {
-      return NextResponse.json({ error: 'Contract not found' }, { status: 404 });
+      return NextResponse.json({ error: 'Nie znaleziono umowy' }, { status: 404 });
     }
 
     if (contract.status !== 'sent') {
       return NextResponse.json(
-        { error: `Contract cannot be signed from status: ${contract.status}` },
+        { error: `Nie można podpisać umowy o statusie: ${contract.status}` },
         { status: 400 }
       );
     }
@@ -61,11 +66,17 @@ export async function POST(
         upsert: true,
       });
 
-    // Generate signed HTML with embedded signature
+    // Generate signed HTML with embedded signature and content hash for integrity
     const signedPdfPath = `contracts/${contract.id}_signed.html`;
+    let contentHash = '';
     try {
       const baseHtml = await generateContractHtml(contract);
-      const signatureTag = `<div style="margin-top:40px;"><p><strong>Podpis klienta:</strong></p><img src="${signature_image}" style="max-width:300px;height:auto;" alt="Podpis klienta"/><p style="font-size:11px;color:#666;">Podpisano: ${new Date().toLocaleString('pl-PL')}</p></div>`;
+
+      // Compute SHA-256 hash of contract content for integrity verification
+      const hashBuffer = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(baseHtml));
+      contentHash = Array.from(new Uint8Array(hashBuffer)).map(b => b.toString(16).padStart(2, '0')).join('');
+
+      const signatureTag = `<div style="margin-top:40px;"><p><strong>Podpis klienta:</strong></p><img src="${signature_image}" style="max-width:300px;height:auto;" alt="Podpis klienta"/><p style="font-size:11px;color:#666;">Podpisano: ${new Date().toLocaleString('pl-PL')}</p><p style="font-size:9px;color:#999;">Hash treści: ${contentHash}</p></div>`;
       const signedHtml = baseHtml.replace('</body>', `${signatureTag}</body>`);
 
       await supabase.storage
@@ -78,8 +89,8 @@ export async function POST(
       console.error('Signed HTML generation error:', genError);
     }
 
-    // Update contract status
-    const { error: updateError } = await supabase
+    // Atomic transition: sent → signed (WHERE status='sent' prevents race condition)
+    const { data: updated, error: updateError } = await supabase
       .from('contracts')
       .update({
         status: 'signed',
@@ -89,19 +100,28 @@ export async function POST(
         signed_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       })
-      .eq('id', contract.id);
+      .eq('id', contract.id)
+      .eq('status', 'sent')
+      .select('id')
+      .single();
 
     if (updateError) {
-      return NextResponse.json({ error: updateError.message }, { status: 500 });
+      console.error('Contract sign error:', updateError);
+      return NextResponse.json({ error: 'Nie udało się podpisać umowy' }, { status: 500 });
+    }
+    if (!updated) {
+      return NextResponse.json({ error: 'Umowa została już podpisana lub anulowana' }, { status: 409 });
     }
 
     // Create Google Calendar event
     try {
       const eventId = await createCalendarEvent({
-        summary: `Umowa: ${contract.client_name} - ${contract.product}`,
-        description: `Kwota: ${contract.amount} PLN netto\nOkres: ${contract.date_start} - ${contract.date_end}`,
+        summary: `Najem: ${contract.client_name} - ${contract.event_name || contract.product}`,
+        description: `Kwota: ${contract.amount} PLN netto\nOkres najmu: ${contract.date_start}${contract.time_start ? ' ' + contract.time_start : ''} - ${contract.date_end}${contract.time_end ? ' ' + contract.time_end : ''}`,
         startDate: contract.date_start,
         endDate: contract.date_end,
+        startTime: contract.time_start || undefined,
+        endTime: contract.time_end || undefined,
       });
 
       await supabase
@@ -124,8 +144,8 @@ export async function POST(
       try {
         await sendWhatsAppMessage(
           salesperson.phone,
-          `Klient ${contract.client_name} podpisal umowe!\n\n` +
-          `Produkt: ${contract.product}\n` +
+          `Klient ${contract.client_name} podpisał umowę najmu!\n\n` +
+          `Wydarzenie: ${contract.event_name || contract.product}\n` +
           `Kwota: ${contract.amount} PLN netto\n` +
           `Wydarzenie dodane do kalendarza.`
         );
@@ -136,7 +156,7 @@ export async function POST(
 
     return NextResponse.json({ status: 'signed' });
   } catch (error) {
-    console.error('Sign contract error:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    console.error('Błąd podpisywania umowy:', error);
+    return NextResponse.json({ error: 'Wewnętrzny błąd serwera' }, { status: 500 });
   }
 }

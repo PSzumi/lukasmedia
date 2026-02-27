@@ -69,7 +69,7 @@ describe('processMessage', () => {
     it('routes to CONTRACT_NAME when user types "umowa"', async () => {
       mockConversation('INIT');
       await processMessage(phone, 'umowa');
-      expect(sendWhatsAppMessage).toHaveBeenCalledWith(phone, expect.stringContaining('imie i nazwisko'));
+      expect(sendWhatsAppMessage).toHaveBeenCalledWith(phone, expect.stringContaining('firmy'));
     });
 
     it('routes to RESERVATION_INPUT when user types "rezerwacja"', async () => {
@@ -87,51 +87,152 @@ describe('processMessage', () => {
 
   // --- Contract flow ---
   describe('Contract flow', () => {
-    it('saves client_name and moves to CONTRACT_PRODUCT', async () => {
+    it('saves client_name and moves to CONTRACT_EVENT_NAME', async () => {
       mockConversation('CONTRACT_NAME');
       await processMessage(phone, 'Jan Kowalski');
-      expect(sendWhatsAppMessage).toHaveBeenCalledWith(phone, expect.stringContaining('produkt'));
+      expect(sendWhatsAppMessage).toHaveBeenCalledWith(phone, expect.stringContaining('wydarzenia'));
+    });
+
+    it('saves event_name and moves to CONTRACT_AMOUNT', async () => {
+      mockConversation('CONTRACT_EVENT_NAME', { client_name: 'Jan' });
+      await processMessage(phone, 'Tetka na ratunek');
+      expect(sendWhatsAppMessage).toHaveBeenCalledWith(phone, expect.stringContaining('netto'));
     });
 
     it('validates and saves amount', async () => {
-      mockConversation('CONTRACT_AMOUNT', { client_name: 'Jan', product: 'X' });
+      mockConversation('CONTRACT_AMOUNT', { client_name: 'Jan', event_name: 'Tetka' });
       await processMessage(phone, '1 500 zl');
-      expect(sendWhatsAppMessage).toHaveBeenCalledWith(phone, expect.stringContaining('Data rozpoczecia'));
+      expect(sendWhatsAppMessage).toHaveBeenCalledWith(phone, expect.stringContaining('rozpocz'));
     });
 
     it('rejects invalid amount', async () => {
-      mockConversation('CONTRACT_AMOUNT', { client_name: 'Jan', product: 'X' });
+      mockConversation('CONTRACT_AMOUNT', { client_name: 'Jan', event_name: 'Tetka' });
       await processMessage(phone, 'abc');
       expect(sendWhatsAppMessage).toHaveBeenCalledWith(phone, expect.stringContaining('Nieprawidlowy'));
     });
 
-    it('validates date format DD.MM.YYYY', async () => {
-      mockConversation('CONTRACT_DATE_START', { client_name: 'Jan', product: 'X', amount: '1500' });
+    it('validates date format DD.MM.YYYY and moves to TIME_START', async () => {
+      mockConversation('CONTRACT_DATE_START', { client_name: 'Jan', event_name: 'Tetka', amount: '1500' });
       await processMessage(phone, '01.03.2026');
-      expect(sendWhatsAppMessage).toHaveBeenCalledWith(phone, expect.stringContaining('zakonczenia'));
+      expect(sendWhatsAppMessage).toHaveBeenCalledWith(phone, expect.stringContaining('Godzina'));
     });
 
     it('rejects invalid date format', async () => {
-      mockConversation('CONTRACT_DATE_START', { client_name: 'Jan', product: 'X', amount: '1500' });
+      mockConversation('CONTRACT_DATE_START', { client_name: 'Jan', event_name: 'Tetka', amount: '1500' });
       await processMessage(phone, '2026-03-01');
       expect(sendWhatsAppMessage).toHaveBeenCalledWith(phone, expect.stringContaining('Nieprawidlowy'));
     });
 
-    it('handles NIP with "brak"', async () => {
-      mockConversation('CONTRACT_NIP', {
-        client_name: 'Jan', product: 'X', amount: '1500',
-        date_start: '2026-01-01', date_end: '2026-12-31', client_address: 'Testowa',
+    it('accepts time in HH:MM format', async () => {
+      mockConversation('CONTRACT_TIME_START', {
+        client_name: 'Jan', event_name: 'Tetka', amount: '1500',
+        date_start: '2026-03-01',
+      });
+      await processMessage(phone, '08:00');
+      expect(sendWhatsAppMessage).toHaveBeenCalledWith(phone, expect.stringContaining('Data'));
+    });
+
+    it('accepts "brak" for time', async () => {
+      mockConversation('CONTRACT_TIME_START', {
+        client_name: 'Jan', event_name: 'Tetka', amount: '1500',
+        date_start: '2026-03-01',
       });
       await processMessage(phone, 'brak');
+      expect(sendWhatsAppMessage).toHaveBeenCalledWith(phone, expect.stringContaining('Data'));
+    });
+
+    it('rejects invalid time format', async () => {
+      mockConversation('CONTRACT_TIME_START', {
+        client_name: 'Jan', event_name: 'Tetka', amount: '1500',
+        date_start: '2026-03-01',
+      });
+      await processMessage(phone, '25:00');
+      expect(sendWhatsAppMessage).toHaveBeenCalledWith(phone, expect.stringContaining('Nieprawidlowy'));
+    });
+
+    it('moves from DATE_END to TIME_END', async () => {
+      mockConversation('CONTRACT_DATE_END', {
+        client_name: 'Jan', event_name: 'Tetka', amount: '1500',
+        date_start: '2026-03-01', time_start: '08:00',
+      });
+      await processMessage(phone, '05.03.2026');
+      expect(sendWhatsAppMessage).toHaveBeenCalledWith(phone, expect.stringContaining('Godzina'));
+    });
+
+    it('handles NIP with "brak" and moves to CONTRACT_PHONE', async () => {
+      mockConversation('CONTRACT_NIP', {
+        client_name: 'Jan', event_name: 'Tetka', amount: '1500',
+        date_start: '2026-01-01', time_start: '08:00',
+        date_end: '2026-12-31', time_end: '20:00',
+        client_address: 'Testowa',
+      });
+      await processMessage(phone, 'brak');
+      expect(sendWhatsAppMessage).toHaveBeenCalledWith(phone, expect.stringContaining('telefonu klienta'));
+    });
+
+    it('strips NIP to digits only and moves to CONTRACT_PHONE', async () => {
+      mockConversation('CONTRACT_NIP', {
+        client_name: 'Jan', event_name: 'Tetka', amount: '1500',
+        date_start: '2026-01-01', time_start: 'brak',
+        date_end: '2026-12-31', time_end: 'brak',
+        client_address: 'Testowa',
+      });
+      await processMessage(phone, '123-456-78-90');
+      expect(sendWhatsAppMessage).toHaveBeenCalledWith(phone, expect.stringContaining('telefonu klienta'));
+    });
+
+    it('saves client_phone and moves to CONTRACT_DELIVERY_ADDRESS', async () => {
+      mockConversation('CONTRACT_PHONE', {
+        client_name: 'Jan', event_name: 'Tetka', amount: '1500',
+        date_start: '2026-01-01', time_start: 'brak',
+        date_end: '2026-12-31', time_end: 'brak',
+        client_address: 'Testowa', client_nip: 'brak',
+      });
+      await processMessage(phone, '48500123456');
+      expect(sendWhatsAppMessage).toHaveBeenCalledWith(phone, expect.stringContaining('dostawy'));
+    });
+
+    it('accepts "brak" for client phone', async () => {
+      mockConversation('CONTRACT_PHONE', {
+        client_name: 'Jan', event_name: 'Tetka', amount: '1500',
+        date_start: '2026-01-01', time_start: 'brak',
+        date_end: '2026-12-31', time_end: 'brak',
+        client_address: 'Testowa', client_nip: 'brak',
+      });
+      await processMessage(phone, 'brak');
+      expect(sendWhatsAppMessage).toHaveBeenCalledWith(phone, expect.stringContaining('dostawy'));
+    });
+
+    it('rejects phone number with too few digits', async () => {
+      mockConversation('CONTRACT_PHONE', {
+        client_name: 'Jan', event_name: 'Tetka', amount: '1500',
+        date_start: '2026-01-01', time_start: 'brak',
+        date_end: '2026-12-31', time_end: 'brak',
+        client_address: 'Testowa', client_nip: 'brak',
+      });
+      await processMessage(phone, '123');
+      expect(sendWhatsAppMessage).toHaveBeenCalledWith(phone, expect.stringContaining('Nieprawidlowy'));
+    });
+
+    it('moves from DELIVERY_ADDRESS to CONFIRM', async () => {
+      mockConversation('CONTRACT_DELIVERY_ADDRESS', {
+        client_name: 'Jan', event_name: 'Tetka', amount: '1500',
+        date_start: '2026-01-01', time_start: '08:00',
+        date_end: '2026-12-31', time_end: '20:00',
+        client_address: 'Testowa', client_nip: 'brak', client_phone: 'brak',
+      });
+      await processMessage(phone, 'Hala Gdynia');
       expect(sendWhatsAppMessage).toHaveBeenCalledWith(phone, expect.stringContaining('Podsumowanie'));
     });
 
-    it('strips NIP to digits only', async () => {
-      mockConversation('CONTRACT_NIP', {
-        client_name: 'Jan', product: 'X', amount: '1500',
-        date_start: '2026-01-01', date_end: '2026-12-31', client_address: 'Testowa',
+    it('accepts "brak" for delivery address', async () => {
+      mockConversation('CONTRACT_DELIVERY_ADDRESS', {
+        client_name: 'Jan', event_name: 'Tetka', amount: '1500',
+        date_start: '2026-01-01', time_start: 'brak',
+        date_end: '2026-12-31', time_end: 'brak',
+        client_address: 'Testowa', client_nip: 'brak', client_phone: 'brak',
       });
-      await processMessage(phone, '123-456-78-90');
+      await processMessage(phone, 'brak');
       expect(sendWhatsAppMessage).toHaveBeenCalledWith(phone, expect.stringContaining('Podsumowanie'));
     });
   });
@@ -139,9 +240,12 @@ describe('processMessage', () => {
   // --- CONTRACT_CONFIRM ---
   describe('CONTRACT_CONFIRM', () => {
     const fullContext = {
-      client_name: 'Jan', product: 'Reklama', amount: '1500',
-      date_start: '2026-01-01', date_end: '2026-12-31',
+      client_name: 'Jan', event_name: 'Tetka', amount: '1500',
+      date_start: '2026-01-01', time_start: '08:00',
+      date_end: '2026-12-31', time_end: '20:00',
       client_address: 'Testowa 1', client_nip: '1234567890',
+      client_phone: '48500123456',
+      delivery_address: 'Hala Gdynia',
     };
 
     it('creates contract on "tak"', async () => {
@@ -149,9 +253,10 @@ describe('processMessage', () => {
       // createContractFromConversation needs:
       singleResults.push({ data: { id: 'tpl-1' }, error: null }); // template
       singleResults.push({
-        data: { id: 'c-new', client_name: 'Jan', product: 'Reklama', amount: 1500,
+        data: { id: 'c-new', client_name: 'Jan', event_name: 'Tetka', product: 'Tetka', amount: 1500,
                 date_start: '2026-01-01', date_end: '2026-12-31', client_address: 'Testowa 1',
-                client_nip: '1234567890', created_at: '2026-01-01' },
+                client_nip: '1234567890', time_start: '08:00', time_end: '20:00',
+                delivery_address: 'Hala Gdynia', created_at: '2026-01-01' },
         error: null,
       }); // contract insert
       singleResults.push({ data: { name: 'Marek' }, error: null }); // salesperson

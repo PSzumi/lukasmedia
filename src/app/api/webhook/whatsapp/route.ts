@@ -16,7 +16,7 @@ export async function GET(request: NextRequest) {
     return new NextResponse(challenge, { status: 200 });
   }
 
-  return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  return NextResponse.json({ error: 'Brak dostępu' }, { status: 403 });
 }
 
 // Incoming messages (POST)

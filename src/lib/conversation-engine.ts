@@ -2,8 +2,7 @@ import { supabase } from './supabase';
 import { sendWhatsAppMessage } from './whatsapp';
 import { parseReservationText } from './reservation-parser';
 import { createCalendarEvent } from './google-calendar';
-import { appendContractRow } from './google-sheets';
-import { v4 as uuidv4 } from 'uuid';
+import { createContract } from './create-contract';
 import type { Conversation } from './supabase';
 
 // State machine states for contract flow
@@ -13,17 +12,17 @@ const CONTRACT_STATES = {
     next: null, // determined by input
   },
   CONTRACT_NAME: {
-    message: 'Podaj imie i nazwisko klienta:',
+    message: 'Podaj nazwę firmy klienta:',
     field: 'client_name',
-    next: 'CONTRACT_PRODUCT',
+    next: 'CONTRACT_EVENT_NAME',
   },
-  CONTRACT_PRODUCT: {
-    message: 'Podaj produkt/usluge:',
-    field: 'product',
+  CONTRACT_EVENT_NAME: {
+    message: 'Podaj nazwę wydarzenia:',
+    field: 'event_name',
     next: 'CONTRACT_AMOUNT',
   },
   CONTRACT_AMOUNT: {
-    message: 'Podaj kwote netto (PLN):',
+    message: 'Podaj kwotę netto (PLN):',
     field: 'amount',
     next: 'CONTRACT_DATE_START',
     validate: (input: string) => {
@@ -32,23 +31,51 @@ const CONTRACT_STATES = {
     },
   },
   CONTRACT_DATE_START: {
-    message: 'Data rozpoczecia (DD.MM.RRRR):',
+    message: 'Data rozpoczęcia najmu (DD.MM.RRRR):',
     field: 'date_start',
-    next: 'CONTRACT_DATE_END',
+    next: 'CONTRACT_TIME_START',
     validate: (input: string) => {
       const match = input.match(/(\d{1,2})\.(\d{1,2})\.(\d{4})/);
       if (!match) return null;
       return `${match[3]}-${match[2].padStart(2, '0')}-${match[1].padStart(2, '0')}`;
     },
   },
+  CONTRACT_TIME_START: {
+    message: 'Godzina rozpoczęcia (HH:MM) lub wpisz *brak*:',
+    field: 'time_start',
+    next: 'CONTRACT_DATE_END',
+    validate: (input: string) => {
+      if (input.toLowerCase() === 'brak') return 'brak';
+      const match = input.match(/^(\d{1,2}):(\d{2})$/);
+      if (!match) return null;
+      const h = parseInt(match[1]);
+      const m = parseInt(match[2]);
+      if (h < 0 || h > 23 || m < 0 || m > 59) return null;
+      return `${String(h).padStart(2, '0')}:${match[2]}`;
+    },
+  },
   CONTRACT_DATE_END: {
-    message: 'Data zakonczenia (DD.MM.RRRR):',
+    message: 'Data zakończenia najmu (DD.MM.RRRR):',
     field: 'date_end',
-    next: 'CONTRACT_ADDRESS',
+    next: 'CONTRACT_TIME_END',
     validate: (input: string) => {
       const match = input.match(/(\d{1,2})\.(\d{1,2})\.(\d{4})/);
       if (!match) return null;
       return `${match[3]}-${match[2].padStart(2, '0')}-${match[1].padStart(2, '0')}`;
+    },
+  },
+  CONTRACT_TIME_END: {
+    message: 'Godzina zakończenia (HH:MM) lub wpisz *brak*:',
+    field: 'time_end',
+    next: 'CONTRACT_ADDRESS',
+    validate: (input: string) => {
+      if (input.toLowerCase() === 'brak') return 'brak';
+      const match = input.match(/^(\d{1,2}):(\d{2})$/);
+      if (!match) return null;
+      const h = parseInt(match[1]);
+      const m = parseInt(match[2]);
+      if (h < 0 || h > 23 || m < 0 || m > 59) return null;
+      return `${String(h).padStart(2, '0')}:${match[2]}`;
     },
   },
   CONTRACT_ADDRESS: {
@@ -59,10 +86,29 @@ const CONTRACT_STATES = {
   CONTRACT_NIP: {
     message: 'NIP klienta (opcjonalnie wpisz "brak"):',
     field: 'client_nip',
-    next: 'CONTRACT_CONFIRM',
+    next: 'CONTRACT_PHONE',
     validate: (input: string) => {
       if (input.toLowerCase() === 'brak') return 'brak';
       return input.replace(/[^0-9]/g, '') || null;
+    },
+  },
+  CONTRACT_PHONE: {
+    message: 'Numer telefonu klienta (opcjonalnie wpisz "brak"):',
+    field: 'client_phone',
+    next: 'CONTRACT_DELIVERY_ADDRESS',
+    validate: (input: string) => {
+      if (input.toLowerCase() === 'brak') return 'brak';
+      const digits = input.replace(/[^0-9+]/g, '');
+      return digits.length >= 9 ? digits : null;
+    },
+  },
+  CONTRACT_DELIVERY_ADDRESS: {
+    message: 'Adres dostawy (lub wpisz *brak*):',
+    field: 'delivery_address',
+    next: 'CONTRACT_CONFIRM',
+    validate: (input: string) => {
+      if (input.toLowerCase() === 'brak') return 'brak';
+      return input;
     },
   },
   CONTRACT_CONFIRM: {
@@ -131,72 +177,58 @@ async function updateConversation(id: string, state: string, context: Record<str
 }
 
 function buildConfirmationMessage(context: Record<string, string>): string {
-  return `Podsumowanie umowy:\n\n` +
+  let msg = `Podsumowanie umowy najmu:\n\n` +
     `*Klient:* ${context.client_name}\n` +
-    `*Produkt:* ${context.product}\n` +
-    `*Kwota:* ${context.amount} PLN netto\n` +
-    `*Okres:* ${context.date_start} - ${context.date_end}\n` +
-    `*Adres:* ${context.client_address}\n` +
-    `*NIP:* ${context.client_nip}\n\n` +
-    `Potwierdz: *tak* lub *nie*`;
+    `*Wydarzenie:* ${context.event_name}\n` +
+    `*Kwota netto:* ${context.amount} PLN\n` +
+    `*Okres najmu:* ${context.date_start}`;
+
+  if (context.time_start && context.time_start !== 'brak') {
+    msg += ` ${context.time_start}`;
+  }
+  msg += ` - ${context.date_end}`;
+  if (context.time_end && context.time_end !== 'brak') {
+    msg += ` ${context.time_end}`;
+  }
+
+  msg += `\n*Adres:* ${context.client_address}\n` +
+    `*NIP:* ${context.client_nip}\n`;
+
+  if (context.client_phone && context.client_phone !== 'brak') {
+    msg += `*Telefon klienta:* ${context.client_phone}\n`;
+  }
+
+  if (context.delivery_address && context.delivery_address !== 'brak') {
+    msg += `*Adres dostawy:* ${context.delivery_address}\n`;
+  }
+
+  msg += `\nPo zatwierdzeniu możesz dodać pozycje cennika na stronie podglądu.\n` +
+    `Potwierdź: *tak* lub *nie*`;
+
+  return msg;
 }
 
 async function createContractFromConversation(context: Record<string, string>, salespersonId: string | null): Promise<string> {
-  const token = uuidv4();
+  const timeStart = context.time_start === 'brak' ? null : context.time_start || null;
+  const timeEnd = context.time_end === 'brak' ? null : context.time_end || null;
+  const deliveryAddress = context.delivery_address === 'brak' ? null : context.delivery_address || null;
 
-  // Get default template
-  const { data: template } = await supabase
-    .from('contract_templates')
-    .select('id')
-    .limit(1)
-    .single();
-
-  const { data: contract, error } = await supabase.from('contracts').insert({
-    token,
-    salesperson_id: salespersonId,
-    template_id: template?.id || null,
+  const contract = await createContract({
     client_name: context.client_name,
-    client_address: context.client_address === 'brak' ? null : context.client_address,
-    client_nip: context.client_nip === 'brak' ? null : context.client_nip,
-    product: context.product,
+    event_name: context.event_name,
     amount: parseFloat(context.amount),
     date_start: context.date_start,
     date_end: context.date_end,
-    status: 'draft',
-  }).select().single();
-
-  if (error) throw new Error(`Failed to create contract: ${error.message}`);
-
-  // Log to Google Sheets
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://app.example.com';
-  let salespersonName: string | null = null;
-  if (salespersonId) {
-    const { data: sp } = await supabase
-      .from('salespeople')
-      .select('name')
-      .eq('id', salespersonId)
-      .single();
-    salespersonName = sp?.name || null;
-  }
-
-  appendContractRow({
-    id: contract.id,
-    clientName: contract.client_name,
-    product: contract.product,
-    amount: contract.amount,
-    dateStart: contract.date_start,
-    dateEnd: contract.date_end,
-    clientAddress: contract.client_address,
-    clientNip: contract.client_nip,
-    salespersonName,
-    status: 'draft',
-    reviewLink: `${appUrl}/contract/${token}/review`,
-    signLink: null,
-    createdAt: contract.created_at,
-    signedAt: null,
+    time_start: timeStart,
+    time_end: timeEnd,
+    client_address: context.client_address === 'brak' ? null : context.client_address,
+    client_nip: context.client_nip === 'brak' ? null : context.client_nip,
+    client_phone: context.client_phone === 'brak' ? null : context.client_phone || null,
+    delivery_address: deliveryAddress,
+    salesperson_id: salespersonId,
   });
 
-  return token;
+  return contract.token;
 }
 
 async function createReservationFromParsed(
@@ -463,12 +495,16 @@ export async function processMessage(phone: string, text: string): Promise<void>
     }
 
     case 'CONTRACT_NAME':
-    case 'CONTRACT_PRODUCT':
+    case 'CONTRACT_EVENT_NAME':
     case 'CONTRACT_AMOUNT':
     case 'CONTRACT_DATE_START':
+    case 'CONTRACT_TIME_START':
     case 'CONTRACT_DATE_END':
+    case 'CONTRACT_TIME_END':
     case 'CONTRACT_ADDRESS':
-    case 'CONTRACT_NIP': {
+    case 'CONTRACT_NIP':
+    case 'CONTRACT_PHONE':
+    case 'CONTRACT_DELIVERY_ADDRESS': {
       const stateConfig = CONTRACT_STATES[conversation.state];
 
       // Validate input if validator exists
@@ -508,9 +544,9 @@ export async function processMessage(phone: string, text: string): Promise<void>
           const reviewLink = `${appUrl}/contract/${token}/review`;
 
           await sendWhatsAppMessage(phone,
-            `Umowa wygenerowana!\n\n` +
-            `Podglad i edycja: ${reviewLink}\n\n` +
-            `Po zatwierdzeniu otrzymasz link do wyslania klientowi.`
+            `Umowa najmu wygenerowana!\n\n` +
+            `Podgląd, edycja i dodawanie pozycji: ${reviewLink}\n\n` +
+            `Po zatwierdzeniu otrzymasz link do wysłania klientowi.`
           );
           await updateConversation(conversation.id, 'INIT', {});
         } catch (e) {

@@ -1,6 +1,15 @@
 import { supabase } from './supabase';
 import { escapeHtml } from './sanitize';
-import type { Contract, ContractTemplate } from './supabase';
+import type { Contract, ContractItem, ContractTemplate } from './supabase';
+
+// Provider company info (hardcoded)
+const PROVIDER = {
+  name: 'CT MEDIA GROUP spółka z ograniczoną odpowiedzialnością',
+  short_name: 'CT MEDIA GROUP sp. z o.o.',
+  address: 'ul. Kościerska 8',
+  city: '89-600 Chojnice',
+  vat_id: '555 213 07 72',
+};
 
 interface ContractData {
   client_name: string;
@@ -22,7 +31,26 @@ function formatDate(dateStr: string): string {
   });
 }
 
-function numberToWords(num: number): string {
+function formatDateSlash(dateStr: string): string {
+  const date = new Date(dateStr);
+  const d = String(date.getDate()).padStart(2, '0');
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const y = date.getFullYear();
+  return `${d}/${m}/${y}`;
+}
+
+function formatCurrency(amount: number): string {
+  return amount.toLocaleString('pl-PL', { minimumFractionDigits: 0, maximumFractionDigits: 0 }) + ' zł';
+}
+
+function generateContractNumber(): string {
+  const seq = Date.now().toString().slice(-5);
+  return `CTM/${seq}`;
+}
+
+export function numberToWords(num: number): string {
+  if (!Number.isFinite(num) || num < 0) return '---';
+
   const ones = ['', 'jeden', 'dwa', 'trzy', 'cztery', 'pięć', 'sześć', 'siedem', 'osiem', 'dziewięć'];
   const teens = ['dziesięć', 'jedenaście', 'dwanaście', 'trzynaście', 'czternaście', 'piętnaście', 'szesnaście', 'siedemnaście', 'osiemnaście', 'dziewiętnaście'];
   const tens = ['', 'dziesięć', 'dwadzieścia', 'trzydzieści', 'czterdzieści', 'pięćdziesiąt', 'sześćdziesiąt', 'siedemdziesiąt', 'osiemdziesiąt', 'dziewięćdziesiąt'];
@@ -68,6 +96,7 @@ function numberToWords(num: number): string {
   return result;
 }
 
+// Legacy template-based rendering (kept for backwards compat)
 export function renderContractHtml(template: string, data: ContractData): string {
   const today = new Date().toLocaleDateString('pl-PL', {
     day: '2-digit',
@@ -88,8 +117,278 @@ export function renderContractHtml(template: string, data: ContractData): string
     .replace(/\{\{contract_number\}\}/g, escapeHtml(data.contract_number || `U/${new Date().getFullYear()}/${Date.now().toString().slice(-6)}`));
 }
 
+function translateItemType(type: string): string {
+  const map: Record<string, string> = { Rental: 'Najem', Sale: 'Sprzedaż' };
+  return map[type] || type;
+}
+
+// Group items by category for the table
+function groupItemsByCategory(items: ContractItem[]): Map<string, ContractItem[]> {
+  const groups = new Map<string, ContractItem[]>();
+  for (const item of items) {
+    const cat = item.category || 'Inne';
+    if (!groups.has(cat)) groups.set(cat, []);
+    groups.get(cat)!.push(item);
+  }
+  return groups;
+}
+
+// Build rental contract HTML matching real SQM-style layout
+function generateRentalContractHtml(contract: Contract): string {
+  const e = escapeHtml;
+  const eventName = e(contract.event_name || contract.product || '');
+  const contractNumber = e(generateContractNumber());
+  const today = formatDateSlash(new Date().toISOString());
+  const items = contract.items || [];
+  const grouped = groupItemsByCategory(items);
+
+  // Rental period string
+  let rentalPeriod = '';
+  if (contract.date_start) {
+    rentalPeriod = formatDateSlash(contract.date_start);
+    if (contract.time_start) rentalPeriod += ` ${e(contract.time_start)}`;
+    rentalPeriod += ' do ';
+    rentalPeriod += formatDateSlash(contract.date_end);
+    if (contract.time_end) rentalPeriod += ` ${e(contract.time_end)}`;
+  }
+
+  // Calculate totals from items or use stored values
+  const equipmentValue = contract.equipment_value ?? items.reduce((s, i) => s + (i.quantity * i.unit_price), 0);
+  const equipmentWeight = contract.equipment_weight ?? 0;
+  const netRental = contract.net_rental ?? items.filter(i => i.type === 'Rental').reduce((s, i) => s + i.total, 0);
+  const netSales = contract.net_sales ?? items.filter(i => i.type === 'Sale').reduce((s, i) => s + i.total, 0);
+  const serviceFees = contract.service_fees ?? 0;
+  const netTotal = contract.net_total ?? (netRental + netSales + serviceFees);
+  const taxTotal = contract.tax_total ?? Math.round(netTotal * 0.23 * 100) / 100;
+  const grossTotal = contract.gross_total ?? (netTotal + taxTotal);
+
+  // Build items table rows
+  let itemsHtml = '';
+  for (const [category, catItems] of Array.from(grouped.entries())) {
+    const catTotal = catItems.reduce((s, i) => s + i.total, 0);
+    itemsHtml += `
+      <tr style="background:#c0392b;color:#fff;font-weight:bold;">
+        <td colspan="6" style="padding:6px 8px;font-size:11px;">
+          ${e(category)}: ${formatCurrency(catTotal)}
+        </td>
+      </tr>`;
+    for (const item of catItems) {
+      itemsHtml += `
+      <tr style="border-bottom:1px solid #eee;">
+        <td style="padding:4px 8px;font-size:11px;">${e(item.name)}</td>
+        <td style="padding:4px 8px;font-size:11px;text-align:center;">${e(translateItemType(item.type))}</td>
+        <td style="padding:4px 8px;font-size:11px;text-align:center;">${item.quantity}</td>
+        <td style="padding:4px 8px;font-size:11px;text-align:center;">${item.days}</td>
+        <td style="padding:4px 8px;font-size:11px;text-align:right;">${formatCurrency(item.unit_price)}</td>
+        <td style="padding:4px 8px;font-size:11px;text-align:right;">${formatCurrency(item.total)}</td>
+      </tr>`;
+    }
+    itemsHtml += `
+      <tr style="border-bottom:2px solid #c0392b;">
+        <td colspan="5" style="padding:4px 8px;font-size:11px;font-weight:bold;text-align:right;">
+          Suma za ${e(category)}:
+        </td>
+        <td style="padding:4px 8px;font-size:11px;font-weight:bold;text-align:right;">${formatCurrency(catTotal)}</td>
+      </tr>`;
+  }
+
+  // If no items yet, show placeholder
+  if (items.length === 0) {
+    itemsHtml = `
+      <tr><td colspan="6" style="padding:16px 8px;font-size:11px;color:#999;text-align:center;">
+        Brak pozycji — dodaj pozycje na stronie podglądu
+      </td></tr>`;
+  }
+
+  return `<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8">
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: "Helvetica Neue", Arial, sans-serif; font-size: 12px; line-height: 1.5; color: #333; }
+    .page { max-width: 800px; margin: 0 auto; padding: 40px; }
+    .page-break { page-break-before: always; }
+    .header { display: flex; justify-content: space-between; margin-bottom: 24px; }
+    .header-left { font-size: 11px; }
+    .header-left strong { font-size: 12px; }
+    .header-right { text-align: right; font-size: 11px; }
+    .title { font-size: 18px; font-weight: normal; margin-bottom: 20px; }
+    .meta-table { width: 100%; margin-bottom: 20px; }
+    .meta-table td { padding: 2px 0; font-size: 11px; vertical-align: top; }
+    .meta-table .label { color: #666; width: 180px; }
+    .meta-table .value { font-weight: 500; }
+    .meta-table .right-label { color: #666; padding-left: 40px; width: 140px; }
+    .items-table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
+    .items-header { background: #c0392b; color: #fff; }
+    .items-header th { padding: 6px 8px; font-size: 11px; font-weight: 600; text-align: left; }
+    .summary-box { margin-bottom: 20px; }
+    .summary-box td { padding: 2px 8px; font-size: 11px; }
+    .pricing-table { width: 100%; margin-bottom: 20px; }
+    .pricing-table td { padding: 3px 0; font-size: 11px; }
+    .pricing-table .amount { text-align: right; font-weight: 500; }
+    .acceptance { border: 1px solid #ccc; padding: 12px 16px; margin-bottom: 30px; font-size: 11px; color: #555; }
+    .signature-box { border: 1px solid #ccc; padding: 16px; margin-bottom: 20px; min-height: 80px; }
+    .signature-box .label { font-size: 11px; color: #666; margin-bottom: 4px; }
+    .signature-box .company { font-size: 12px; }
+    .legal { font-size: 10px; line-height: 1.6; color: #444; margin-bottom: 16px; }
+    .sign-footer { display: flex; justify-content: space-between; border: 1px solid #ccc; padding: 12px 16px; margin-top: 40px; }
+    .sign-footer div { font-size: 11px; }
+  </style>
+</head>
+<body>
+  <!-- PAGE 1 -->
+  <div class="page">
+    <div class="header">
+      <div class="header-left">
+        <strong>${e(contract.client_name)}</strong><br>
+        ${contract.client_address ? e(contract.client_address) + '<br>' : ''}
+        ${contract.client_nip ? 'NIP: ' + e(contract.client_nip) : ''}
+      </div>
+      <div class="header-right">
+        <strong>${e(PROVIDER.short_name)}</strong><br>
+        ${e(PROVIDER.address)}<br>
+        ${e(PROVIDER.city)}<br>
+        NIP: ${e(PROVIDER.vat_id)}
+      </div>
+    </div>
+
+    <h1 class="title">Umowa Najmu: ${eventName}</h1>
+
+    <table class="meta-table">
+      <tr>
+        <td class="label">Data podpisania umowy</td>
+        <td class="value">${today}</td>
+        <td class="right-label">Adres dostawy</td>
+        <td class="value">${contract.delivery_address ? e(contract.delivery_address) : ''}</td>
+      </tr>
+      <tr>
+        <td class="label">Oferta ważna do</td>
+        <td class="value">${contract.offer_valid_until ? formatDateSlash(contract.offer_valid_until) : ''}</td>
+        <td></td><td></td>
+      </tr>
+      <tr>
+        <td class="label">Numer umowy</td>
+        <td class="value">${contractNumber}</td>
+        <td></td><td></td>
+      </tr>
+      <tr>
+        <td class="label">Oznaczenie klienta</td>
+        <td class="value">${contract.client_designation ? e(contract.client_designation) : ''}</td>
+        <td></td><td></td>
+      </tr>
+      <tr>
+        <td class="label">Okres najmu</td>
+        <td class="value" colspan="3">${rentalPeriod}</td>
+      </tr>
+    </table>
+
+    <!-- ITEMS TABLE -->
+    <table class="items-table">
+      <thead>
+        <tr class="items-header">
+          <th>Element</th>
+          <th style="text-align:center;">Typ</th>
+          <th style="text-align:center;">Ilość</th>
+          <th style="text-align:center;">Dni</th>
+          <th style="text-align:right;">Cena jedn.</th>
+          <th style="text-align:right;">Suma</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${itemsHtml}
+      </tbody>
+    </table>
+
+    <!-- SUMMARY -->
+    <table class="summary-box">
+      <tr>
+        <td style="font-weight:bold;">Łączna wartość wymienionych</td>
+        <td style="font-weight:bold;">${formatCurrency(equipmentValue)}</td>
+      </tr>
+      <tr>
+        <td style="font-weight:bold;">Łączna waga</td>
+        <td style="font-weight:bold;">${equipmentWeight.toFixed(2)} kg</td>
+      </tr>
+    </table>
+
+    <!-- PRICING BREAKDOWN -->
+    <table class="pricing-table">
+      <tr>
+        <td>Cena netto wynajmu</td>
+        <td class="amount">${formatCurrency(netRental)}</td>
+        <td style="padding-left:40px;">Cena netto łącznie</td>
+        <td class="amount">${formatCurrency(netTotal)}</td>
+      </tr>
+      <tr>
+        <td>Cena netto sprzedaży</td>
+        <td class="amount">${formatCurrency(netSales)}</td>
+        <td style="padding-left:40px;">Podatek łącznie</td>
+        <td class="amount">${formatCurrency(taxTotal)}</td>
+      </tr>
+      <tr>
+        <td>Opłaty serwisowe</td>
+        <td class="amount">${formatCurrency(serviceFees)}</td>
+        <td style="padding-left:40px;font-weight:bold;">Cena brutto łącznie</td>
+        <td class="amount" style="font-weight:bold;">${formatCurrency(grossTotal)}</td>
+      </tr>
+    </table>
+
+    <div class="acceptance">
+      Rozumiem i akceptuję niniejsze Zamówienie i OWU.
+    </div>
+  </div>
+
+  <!-- PAGE 2 -->
+  <div class="page page-break">
+    <div class="header">
+      <div class="header-left">
+        <strong>${e(contract.client_name)}</strong><br>
+        ${contract.client_address ? e(contract.client_address) + '<br>' : ''}
+        ${contract.client_nip ? 'NIP: ' + e(contract.client_nip) : ''}
+      </div>
+      <div class="header-right">
+        <strong>${e(PROVIDER.short_name)}</strong><br>
+        ${e(PROVIDER.address)}<br>
+        ${e(PROVIDER.city)}<br>
+        NIP: ${e(PROVIDER.vat_id)}
+      </div>
+    </div>
+
+    <h1 class="title">Umowa Najmu: ${eventName}</h1>
+
+    <div class="signature-box">
+      <div class="label">Podpis:</div>
+      <div class="company">${e(contract.client_name)}</div>
+    </div>
+
+    <div class="legal">
+      <p style="margin-bottom:12px;">W przypadku zawierania Umowy w formie pisemnej, Umowa zawierana jest poprzez i z chwilą własnoręcznego podpisania i wymiany przez Strony dokumentu Zamówienia. W przypadku zawierania Umowy w formie dokumentowej, Umowa zawierana jest poprzez i z chwilą wymiany przez Strony dokumentu podpisanego Zamówienia przy wykorzystaniu poczty elektronicznej.</p>
+
+      <p style="margin-bottom:12px;">Integralną część Umowy stanowią Ogólne Warunki Umowy (OWU) obowiązujące u Wynajmującego. OWU są udostępniane i/lub przekazywane Najemcy najpóźniej wraz z Zamówieniem. OWU mogą zostać podpisane i wymienione przez Strony wraz z Zamówieniem. OWU mogą być publikowane na stronie internetowej Wynajmującego.</p>
+
+      <p style="margin-bottom:12px;">Poprzez podpisanie/akceptację niniejszego Zamówienia, Najemca potwierdza, że OWU otrzymał, zapoznał się z OWU, akceptuje OWU w całości, nie zgłasza do OWU żadnych uwag, zastrzeżeń lub zmian, czyniąc je integralną częścią Umowy.</p>
+
+      <p style="margin-bottom:12px;">Do kwoty netto zostanie dodany podatek od towarów i usług według stawki obowiązującej w dacie powstania obowiązku podatkowego.</p>
+    </div>
+
+    <div class="sign-footer">
+      <div><strong>Podpis</strong></div>
+      <div><strong>Imię i nazwisko</strong></div>
+      <div><strong>Data:</strong></div>
+    </div>
+  </div>
+</body>
+</html>`;
+}
+
 export async function generateContractHtml(contract: Contract): Promise<string> {
-  // Get template
+  // Use rental format if contract has event_name or items
+  if (contract.event_name || (contract.items && contract.items.length > 0)) {
+    return generateRentalContractHtml(contract);
+  }
+
+  // Legacy path: template-based rendering
   const { data: template, error } = await supabase
     .from('contract_templates')
     .select('*')
@@ -97,7 +396,6 @@ export async function generateContractHtml(contract: Contract): Promise<string> 
     .single();
 
   if (error || !template) {
-    // Fallback: get default template
     const { data: defaultTemplate } = await supabase
       .from('contract_templates')
       .select('*')
@@ -130,7 +428,6 @@ export async function generateContractHtml(contract: Contract): Promise<string> 
 export async function saveContractHtml(contractId: string, htmlContent: string): Promise<string> {
   const fileName = `contracts/${contractId}.html`;
 
-  // Store the HTML (will be rendered client-side or via a PDF service)
   const { error } = await supabase.storage
     .from('contracts')
     .upload(fileName, htmlContent, {
