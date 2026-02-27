@@ -2,6 +2,7 @@ import { supabase } from './supabase';
 import { generateContractHtml, saveContractHtml } from './contract-generator';
 import { validateDate, validateAmount, validateTime, validateItems } from './validation';
 import { appendContractRow } from './google-sheets';
+import { APP_URL } from './config';
 import { v4 as uuidv4 } from 'uuid';
 import type { Contract } from './supabase';
 
@@ -153,7 +154,6 @@ export async function createContract(input: CreateContractInput): Promise<Contra
   }
 
   // Log to Google Sheets (fire-and-forget)
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://app.example.com';
   let salespersonName: string | null = null;
   if (contract.salesperson_id) {
     const { data: sp } = await supabase
@@ -178,7 +178,7 @@ export async function createContract(input: CreateContractInput): Promise<Contra
     deliveryAddress: contract.delivery_address,
     salespersonName,
     status: 'draft',
-    reviewLink: `${appUrl}/contract/${contract.token}/review`,
+    reviewLink: `${APP_URL}/contract/${contract.token}/review`,
     signLink: null,
     createdAt: contract.created_at,
     signedAt: null,

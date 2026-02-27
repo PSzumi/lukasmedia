@@ -91,6 +91,7 @@ function LoginForm() {
               onChange={e => setPassword(e.target.value)}
               className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 "
               placeholder="Wpisz hasło administratora"
+              maxLength={100}
               required
               autoFocus
             />
@@ -107,6 +108,7 @@ function LoginForm() {
               onChange={e => setPhone(e.target.value)}
               className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 "
               placeholder="np. 48500123456"
+              maxLength={15}
               required
               autoFocus
             />

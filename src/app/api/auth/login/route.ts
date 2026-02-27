@@ -1,9 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createSessionToken, setSessionCookie } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
+import { checkRateLimit } from '@/lib/rate-limit';
 
 export async function POST(request: NextRequest) {
   try {
+    const ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+    const { allowed, retryAfterMs } = checkRateLimit(ip);
+    if (!allowed) {
+      return NextResponse.json(
+        { error: `Zbyt wiele prób logowania. Spróbuj ponownie za ${Math.ceil((retryAfterMs || 0) / 1000)} sekund.` },
+        { status: 429 }
+      );
+    }
+
     const body = await request.json();
     const { type } = body;
 

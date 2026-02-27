@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
+import { resetRateLimit } from '@/lib/rate-limit';
 
 // Mock auth module
 const mockCreateSessionToken = vi.fn().mockResolvedValue('mock-token');
@@ -33,6 +34,7 @@ describe('POST /api/auth/login', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     singleResults.length = 0;
+    resetRateLimit();
   });
 
   it('logs in admin with correct password', async () => {

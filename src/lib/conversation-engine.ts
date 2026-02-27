@@ -3,6 +3,7 @@ import { sendWhatsAppMessage } from './whatsapp';
 import { parseReservationText } from './reservation-parser';
 import { createCalendarEvent } from './google-calendar';
 import { createContract } from './create-contract';
+import { APP_URL } from './config';
 import type { Conversation } from './supabase';
 
 // State machine states for contract flow
@@ -536,12 +537,11 @@ export async function processMessage(phone: string, text: string): Promise<void>
     case 'CONTRACT_CONFIRM': {
       if (lowerText === 'tak') {
         try {
-          const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://app.example.com';
           const token = await createContractFromConversation(
             conversation.context,
             conversation.salesperson_id
           );
-          const reviewLink = `${appUrl}/contract/${token}/review`;
+          const reviewLink = `${APP_URL}/contract/${token}/review`;
 
           await sendWhatsAppMessage(phone,
             `Umowa najmu wygenerowana!\n\n` +

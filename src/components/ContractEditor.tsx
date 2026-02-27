@@ -275,16 +275,16 @@ export default function ContractEditor({
         <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wide">Klient</h3>
         <div>
           <label className={labelCls}>Nazwa firmy klienta</label>
-          <input type="text" value={formData.client_name} onChange={e => handleChange('client_name', e.target.value)} className={inputCls} />
+          <input type="text" value={formData.client_name} onChange={e => handleChange('client_name', e.target.value)} maxLength={200} className={inputCls} />
         </div>
         <div>
           <label className={labelCls}>Adres klienta</label>
-          <input type="text" value={formData.client_address} onChange={e => handleChange('client_address', e.target.value)} className={inputCls} />
+          <input type="text" value={formData.client_address} onChange={e => handleChange('client_address', e.target.value)} maxLength={500} className={inputCls} />
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className={labelCls}>NIP klienta</label>
-            <input type="text" value={formData.client_nip} onChange={e => handleChange('client_nip', e.target.value)} className={inputCls} placeholder="Opcjonalnie" />
+            <input type="text" value={formData.client_nip} onChange={e => handleChange('client_nip', e.target.value)} maxLength={20} className={inputCls} placeholder="Opcjonalnie" />
           </div>
           <div>
             <label className={labelCls}>Oznaczenie klienta</label>
@@ -293,7 +293,7 @@ export default function ContractEditor({
         </div>
         <div>
           <label className={labelCls}>Telefon klienta</label>
-          <input type="tel" value={formData.client_phone} onChange={e => handleChange('client_phone', e.target.value)} className={inputCls} placeholder="np. 48500123456" />
+          <input type="tel" value={formData.client_phone} onChange={e => handleChange('client_phone', e.target.value)} maxLength={15} className={inputCls} placeholder="np. 48500123456" />
         </div>
       </div>
 
@@ -302,7 +302,7 @@ export default function ContractEditor({
         <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wide">Wydarzenie</h3>
         <div>
           <label className={labelCls}>Nazwa wydarzenia</label>
-          <input type="text" value={formData.event_name} onChange={e => handleChange('event_name', e.target.value)} className={inputCls} />
+          <input type="text" value={formData.event_name} onChange={e => handleChange('event_name', e.target.value)} maxLength={200} className={inputCls} />
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>

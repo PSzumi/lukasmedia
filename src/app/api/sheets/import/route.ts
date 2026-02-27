@@ -4,6 +4,7 @@ import { createContract, ContractValidationError } from '@/lib/create-contract';
 import { supabase } from '@/lib/supabase';
 import { sendWhatsAppMessage } from '@/lib/whatsapp';
 import { requireAdmin, isAuthError } from '@/lib/auth';
+import { APP_URL } from '@/lib/config';
 
 export async function GET() {
   const auth = await requireAdmin();
@@ -52,8 +53,7 @@ export async function GET() {
           salesperson_id: salespersonId,
         });
 
-        const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://app.example.com';
-        const reviewLink = `${appUrl}/contract/${contract.token}/review`;
+        const reviewLink = `${APP_URL}/contract/${contract.token}/review`;
 
         // Powiadom handlowca przez WhatsApp
         if (salespersonId) {

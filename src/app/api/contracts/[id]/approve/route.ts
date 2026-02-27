@@ -4,6 +4,7 @@ import { isValidUUID } from '@/lib/validation';
 import { sendWhatsAppMessage } from '@/lib/whatsapp';
 import { updateContractRow } from '@/lib/google-sheets';
 import { requireAuth, isAuthError } from '@/lib/auth';
+import { APP_URL } from '@/lib/config';
 
 // POST: Approve contract (draft → sent) and generate client signing link
 export async function POST(
@@ -58,8 +59,7 @@ export async function POST(
       return NextResponse.json({ error: 'Umowa została już przetworzona przez innego użytkownika' }, { status: 409 });
     }
 
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://app.example.com';
-    const signLink = `${appUrl}/contract/${contract.token}/sign`;
+    const signLink = `${APP_URL}/contract/${contract.token}/sign`;
 
     // Notify salesperson via WhatsApp
     const salespersonPhone = (contract as Record<string, unknown> & { salespeople?: { phone: string } }).salespeople?.phone;
