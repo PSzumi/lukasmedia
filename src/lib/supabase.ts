@@ -61,7 +61,7 @@ export interface Contract {
   amount: number;
   date_start: string;
   date_end: string;
-  status: 'draft' | 'approved' | 'sent' | 'signed' | 'cancelled';
+  status: 'draft' | 'sent' | 'signed' | 'cancelled';
   pdf_path: string | null;
   signed_pdf_path: string | null;
   signature_image: string | null;

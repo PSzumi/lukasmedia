@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabase } from '@/lib/supabase';
+import { isValidUUID } from '@/lib/validation';
+import { generateContractHtml } from '@/lib/contract-generator';
 import { createCalendarEvent } from '@/lib/google-calendar';
 import { sendWhatsAppMessage } from '@/lib/whatsapp';
+import { updateContractRow } from '@/lib/google-sheets';
 
 // POST: Sign contract (client submits signature)
 export async function POST(
@@ -10,11 +13,20 @@ export async function POST(
 ) {
   try {
     const { id } = params;
+
+    if (!isValidUUID(id)) {
+      return NextResponse.json({ error: 'Invalid contract ID format' }, { status: 400 });
+    }
+
     const body = await request.json();
     const { signature_image, scroll_completed_at } = body;
 
     if (!signature_image) {
       return NextResponse.json({ error: 'Signature is required' }, { status: 400 });
+    }
+
+    if (typeof signature_image !== 'string' || !signature_image.startsWith('data:image/')) {
+      return NextResponse.json({ error: 'Invalid signature format' }, { status: 400 });
     }
 
     // Find contract
@@ -49,13 +61,30 @@ export async function POST(
         upsert: true,
       });
 
+    // Generate signed HTML with embedded signature
+    const signedPdfPath = `contracts/${contract.id}_signed.html`;
+    try {
+      const baseHtml = await generateContractHtml(contract);
+      const signatureTag = `<div style="margin-top:40px;"><p><strong>Podpis klienta:</strong></p><img src="${signature_image}" style="max-width:300px;height:auto;" alt="Podpis klienta"/><p style="font-size:11px;color:#666;">Podpisano: ${new Date().toLocaleString('pl-PL')}</p></div>`;
+      const signedHtml = baseHtml.replace('</body>', `${signatureTag}</body>`);
+
+      await supabase.storage
+        .from('contracts')
+        .upload(signedPdfPath, signedHtml, {
+          contentType: 'text/html',
+          upsert: true,
+        });
+    } catch (genError) {
+      console.error('Signed HTML generation error:', genError);
+    }
+
     // Update contract status
     const { error: updateError } = await supabase
       .from('contracts')
       .update({
         status: 'signed',
         signature_image: signatureFileName,
-        signed_pdf_path: `contracts/${contract.id}_signed.html`,
+        signed_pdf_path: signedPdfPath,
         scroll_completed_at: scroll_completed_at || null,
         signed_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
@@ -82,6 +111,12 @@ export async function POST(
     } catch (calError) {
       console.error('Google Calendar error:', calError);
     }
+
+    // Update Google Sheets
+    updateContractRow(contract.id, {
+      status: 'signed',
+      signedAt: new Date().toISOString(),
+    });
 
     // Notify salesperson via WhatsApp
     const salesperson = contract.salespeople as { phone: string; name: string } | null;

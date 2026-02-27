@@ -15,8 +15,12 @@ export default function ScrollTracker({
 }: ScrollTrackerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const endMarkerRef = useRef<HTMLDivElement>(null);
+  const onScrollCompleteRef = useRef(onScrollComplete);
   const [scrollPercent, setScrollPercent] = useState(0);
   const [hasCompleted, setHasCompleted] = useState(false);
+
+  // Keep ref in sync
+  onScrollCompleteRef.current = onScrollComplete;
 
   useEffect(() => {
     const container = containerRef.current;
@@ -29,7 +33,7 @@ export default function ScrollTracker({
         setScrollPercent(100);
         if (!hasCompleted) {
           setHasCompleted(true);
-          onScrollComplete();
+          onScrollCompleteRef.current();
         }
         return;
       }
@@ -41,7 +45,7 @@ export default function ScrollTracker({
     handleScroll(); // Check initial state
 
     return () => container.removeEventListener('scroll', handleScroll);
-  }, [hasCompleted, onScrollComplete]);
+  }, [hasCompleted]);
 
   // IntersectionObserver for end marker
   useEffect(() => {
@@ -54,7 +58,7 @@ export default function ScrollTracker({
         if (entry.isIntersecting && !hasCompleted) {
           setHasCompleted(true);
           setScrollPercent(100);
-          onScrollComplete();
+          onScrollCompleteRef.current();
         }
       },
       { root: container, threshold: 0.1 }
@@ -62,7 +66,7 @@ export default function ScrollTracker({
 
     observer.observe(marker);
     return () => observer.disconnect();
-  }, [hasCompleted, onScrollComplete]);
+  }, [hasCompleted]);
 
   return (
     <div className="flex flex-col">

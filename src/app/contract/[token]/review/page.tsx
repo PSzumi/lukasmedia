@@ -6,6 +6,52 @@ import ContractViewer from '@/components/ContractViewer';
 import ContractEditor from '@/components/ContractEditor';
 import type { Contract } from '@/lib/supabase';
 
+function escapeHtml(unsafe: string): string {
+  return unsafe
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
+function buildFallbackHtml(data: Contract): string {
+  return `
+    <div style="font-family: Arial, sans-serif; max-width: 800px; margin: 0 auto; padding: 40px; line-height: 1.6;">
+      <h1 style="text-align: center; font-size: 18px;">UMOWA O SWIADCZENIE USLUG</h1>
+      <p style="text-align: center;">zawarta w dniu ${escapeHtml(new Date().toLocaleDateString('pl-PL'))}</p>
+
+      <div style="margin: 30px 0;">
+        <p><strong>Zleceniodawca:</strong></p>
+        <p>${escapeHtml(data.client_name)}</p>
+        <p>Adres: ${escapeHtml(data.client_address || 'Nie podano')}</p>
+        <p>NIP: ${escapeHtml(data.client_nip || 'Nie dotyczy')}</p>
+      </div>
+
+      <div style="margin: 20px 0;">
+        <p><strong>&sect; 1. Przedmiot umowy</strong></p>
+        <p>${escapeHtml(data.product)}</p>
+      </div>
+
+      <div style="margin: 20px 0;">
+        <p><strong>&sect; 2. Okres obowiazywania</strong></p>
+        <p>Od <strong>${escapeHtml(data.date_start)}</strong> do <strong>${escapeHtml(data.date_end)}</strong></p>
+      </div>
+
+      <div style="margin: 20px 0;">
+        <p><strong>&sect; 3. Wynagrodzenie</strong></p>
+        <p style="font-size: 16px; font-weight: bold;">${escapeHtml(Number(data.amount).toFixed(2))} PLN netto</p>
+      </div>
+
+      <div style="margin: 20px 0;">
+        <p><strong>&sect; 4. Postanowienia koncowe</strong></p>
+        <p>1. Wszelkie zmiany niniejszej umowy wymagaja formy pisemnej pod rygorem niewaznosci.</p>
+        <p>2. W sprawach nieuregulowanych stosuje sie przepisy Kodeksu Cywilnego.</p>
+      </div>
+    </div>
+  `;
+}
+
 export default function ContractReviewPage() {
   const params = useParams();
   const token = params.token as string;
@@ -18,15 +64,17 @@ export default function ContractReviewPage() {
 
   const loadContract = useCallback(async () => {
     try {
-      const res = await fetch(`/api/contracts/${token}`);
+      const res = await fetch(`/api/contracts/${token}?include=html`);
       if (!res.ok) throw new Error('Contract not found');
       const data = await res.json();
       setContract(data);
 
-      // Load template for rendering
-      const templateRes = await fetch(`/api/contracts/${token}`);
-      const contractData = await templateRes.json();
-      setContract(contractData);
+      // Use server-rendered HTML, fallback to client-side build
+      if (data.rendered_html) {
+        setHtmlContent(data.rendered_html);
+      } else {
+        setHtmlContent(buildFallbackHtml(data));
+      }
     } catch {
       setError('Nie znaleziono umowy');
     } finally {
@@ -37,53 +85,6 @@ export default function ContractReviewPage() {
   useEffect(() => {
     loadContract();
   }, [loadContract]);
-
-  // Render contract HTML on client when contract data changes
-  useEffect(() => {
-    if (!contract) return;
-
-    // Fetch template and render
-    fetch('/api/contracts/' + token)
-      .then(r => r.json())
-      .then(data => {
-        // Use a simple client-side template render
-        const templateHtml = `
-          <div style="font-family: Arial, sans-serif; max-width: 800px; margin: 0 auto; padding: 40px; line-height: 1.6;">
-            <h1 style="text-align: center; font-size: 18px;">UMOWA O SWIADCZENIE USLUG</h1>
-            <p style="text-align: center;">zawarta w dniu ${new Date().toLocaleDateString('pl-PL')}</p>
-
-            <div style="margin: 30px 0;">
-              <p><strong>Zleceniodawca:</strong></p>
-              <p>${data.client_name}</p>
-              <p>Adres: ${data.client_address || 'Nie podano'}</p>
-              <p>NIP: ${data.client_nip || 'Nie dotyczy'}</p>
-            </div>
-
-            <div style="margin: 20px 0;">
-              <p><strong>&sect; 1. Przedmiot umowy</strong></p>
-              <p>${data.product}</p>
-            </div>
-
-            <div style="margin: 20px 0;">
-              <p><strong>&sect; 2. Okres obowiazywania</strong></p>
-              <p>Od <strong>${data.date_start}</strong> do <strong>${data.date_end}</strong></p>
-            </div>
-
-            <div style="margin: 20px 0;">
-              <p><strong>&sect; 3. Wynagrodzenie</strong></p>
-              <p style="font-size: 16px; font-weight: bold;">${Number(data.amount).toFixed(2)} PLN netto</p>
-            </div>
-
-            <div style="margin: 20px 0;">
-              <p><strong>&sect; 4. Postanowienia koncowe</strong></p>
-              <p>1. Wszelkie zmiany niniejszej umowy wymagaja formy pisemnej pod rygorem niewaznosci.</p>
-              <p>2. W sprawach nieuregulowanych stosuje sie przepisy Kodeksu Cywilnego.</p>
-            </div>
-          </div>
-        `;
-        setHtmlContent(templateHtml);
-      });
-  }, [contract, token]);
 
   const handleSave = async (updates: Partial<Contract>) => {
     const res = await fetch(`/api/contracts/${token}`, {
@@ -98,6 +99,17 @@ export default function ContractReviewPage() {
 
     const updated = await res.json();
     setContract(updated);
+
+    // Re-fetch with rendered HTML
+    const htmlRes = await fetch(`/api/contracts/${token}?include=html`);
+    if (htmlRes.ok) {
+      const htmlData = await htmlRes.json();
+      if (htmlData.rendered_html) {
+        setHtmlContent(htmlData.rendered_html);
+      } else {
+        setHtmlContent(buildFallbackHtml(htmlData));
+      }
+    }
   };
 
   const handleApprove = async () => {
@@ -150,7 +162,7 @@ export default function ContractReviewPage() {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50">
         <div className="bg-white shadow-lg rounded-lg p-8 max-w-md text-center">
-          <div className="text-4xl mb-4">✅</div>
+          <div className="text-4xl mb-4">&#10004;</div>
           <h2 className="text-xl font-semibold mb-4">Umowa zatwierdzona!</h2>
           <p className="text-gray-600 mb-4">
             Link do podpisu dla klienta:

@@ -6,27 +6,36 @@ import SignaturePadLib from 'signature_pad';
 interface SignaturePadProps {
   onSignatureChange?: (isEmpty: boolean) => void;
   onSave?: (dataUrl: string) => void;
-  width?: number;
-  height?: number;
 }
 
 export default function SignaturePad({
   onSignatureChange,
   onSave,
-  width = 500,
-  height = 200,
 }: SignaturePadProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const signaturePadRef = useRef<SignaturePadLib | null>(null);
+  const onSignatureChangeRef = useRef(onSignatureChange);
+  const onSaveRef = useRef(onSave);
+
+  // Keep refs in sync
+  onSignatureChangeRef.current = onSignatureChange;
+  onSaveRef.current = onSave;
 
   useEffect(() => {
     if (!canvasRef.current) return;
 
     const canvas = canvasRef.current;
-    const ratio = Math.max(window.devicePixelRatio || 1, 1);
-    canvas.width = canvas.offsetWidth * ratio;
-    canvas.height = canvas.offsetHeight * ratio;
-    canvas.getContext('2d')?.scale(ratio, ratio);
+
+    function resizeCanvas() {
+      const ratio = Math.max(window.devicePixelRatio || 1, 1);
+      canvas.width = canvas.offsetWidth * ratio;
+      canvas.height = canvas.offsetHeight * ratio;
+      canvas.getContext('2d')?.scale(ratio, ratio);
+      // Re-render existing signature data after resize
+      signaturePadRef.current?.clear();
+    }
+
+    resizeCanvas();
 
     signaturePadRef.current = new SignaturePadLib(canvas, {
       backgroundColor: 'rgb(255, 255, 255)',
@@ -34,33 +43,36 @@ export default function SignaturePad({
     });
 
     signaturePadRef.current.addEventListener('endStroke', () => {
-      onSignatureChange?.(signaturePadRef.current?.isEmpty() ?? true);
+      onSignatureChangeRef.current?.(signaturePadRef.current?.isEmpty() ?? true);
     });
 
+    window.addEventListener('resize', resizeCanvas);
+
     return () => {
+      window.removeEventListener('resize', resizeCanvas);
       signaturePadRef.current?.off();
     };
-  }, [onSignatureChange]);
+  }, []);
 
   const clear = useCallback(() => {
     signaturePadRef.current?.clear();
-    onSignatureChange?.(true);
-  }, [onSignatureChange]);
+    onSignatureChangeRef.current?.(true);
+  }, []);
 
   const save = useCallback(() => {
     if (signaturePadRef.current && !signaturePadRef.current.isEmpty()) {
       const dataUrl = signaturePadRef.current.toDataURL('image/png');
-      onSave?.(dataUrl);
+      onSaveRef.current?.(dataUrl);
     }
-  }, [onSave]);
+  }, []);
 
   return (
     <div className="flex flex-col items-center gap-4">
-      <div className="border-2 border-gray-300 rounded-lg overflow-hidden bg-white">
+      <div className="border-2 border-gray-300 rounded-lg overflow-hidden bg-white w-full" style={{ maxWidth: '500px' }}>
         <canvas
           ref={canvasRef}
-          style={{ width: `${width}px`, height: `${height}px` }}
-          className="touch-none"
+          className="touch-none w-full"
+          style={{ height: '200px' }}
         />
       </div>
       <div className="flex gap-3">

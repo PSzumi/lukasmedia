@@ -23,13 +23,19 @@ export function parseReservationText(text: string): ParsedReservation | null {
 
   const [, name, day, month, year, hour, minute, description] = match;
 
+  // Validate month/day range before formatting
+  const dayNum = parseInt(day);
+  const monthNum = parseInt(month);
+  if (monthNum < 1 || monthNum > 12) return null;
+  if (dayNum < 1 || dayNum > 31) return null;
+
   const resolvedYear = year || new Date().getFullYear().toString();
   const date = `${resolvedYear}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
   const time = `${hour.padStart(2, '0')}:${minute}`;
 
-  // Validate date
-  const dateObj = new Date(date);
-  if (isNaN(dateObj.getTime())) return null;
+  // Validate date (catches invalid day-month combos like Feb 30)
+  const dateObj = new Date(date + 'T00:00:00');
+  if (isNaN(dateObj.getTime()) || !dateObj.toISOString().startsWith(date)) return null;
 
   // Validate time
   const h = parseInt(hour);

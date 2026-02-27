@@ -9,6 +9,72 @@ import type { Contract } from '@/lib/supabase';
 
 type Step = 'loading' | 'read' | 'consent' | 'sign' | 'done' | 'error';
 
+function escapeHtml(unsafe: string): string {
+  return unsafe
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
+function buildFallbackHtml(data: Contract): string {
+  return `
+    <div style="font-family: Arial, sans-serif; max-width: 800px; margin: 0 auto; padding: 40px; line-height: 1.6;">
+      <h1 style="text-align: center; font-size: 18px;">UMOWA O SWIADCZENIE USLUG</h1>
+      <p style="text-align: center;">zawarta w dniu ${escapeHtml(new Date(data.created_at).toLocaleDateString('pl-PL'))}</p>
+
+      <div style="margin: 30px 0;">
+        <p><strong>Zleceniodawca:</strong></p>
+        <p>${escapeHtml(data.client_name)}</p>
+        <p>Adres: ${escapeHtml(data.client_address || 'Nie podano')}</p>
+        <p>NIP: ${escapeHtml(data.client_nip || 'Nie dotyczy')}</p>
+      </div>
+
+      <div style="margin: 30px 0;">
+        <p><strong>Zleceniobiorca:</strong></p>
+        <p>LukasMedia Sp. z o.o.</p>
+        <p>Adres: ul. Przykladowa 1, 00-001 Warszawa</p>
+        <p>NIP: 0000000000</p>
+      </div>
+
+      <div style="margin: 20px 0;">
+        <p><strong>&sect; 1. Przedmiot umowy</strong></p>
+        <p>Zleceniodawca zleca, a Zleceniobiorca zobowiazuje sie do wykonania nastepujacej uslugi:</p>
+        <p><strong>${escapeHtml(data.product)}</strong></p>
+      </div>
+
+      <div style="margin: 20px 0;">
+        <p><strong>&sect; 2. Okres obowiazywania</strong></p>
+        <p>Umowa obowiazuje od dnia <strong>${escapeHtml(data.date_start)}</strong> do dnia <strong>${escapeHtml(data.date_end)}</strong>.</p>
+      </div>
+
+      <div style="margin: 20px 0;">
+        <p><strong>&sect; 3. Wynagrodzenie</strong></p>
+        <p>Za wykonanie przedmiotu umowy Zleceniodawca zobowiazuje sie zaplacic wynagrodzenie:</p>
+        <p style="font-size: 16px; font-weight: bold;">${escapeHtml(Number(data.amount).toFixed(2))} PLN netto</p>
+        <p>Platnosc nastapi przelewem w terminie 14 dni od daty wystawienia faktury.</p>
+      </div>
+
+      <div style="margin: 20px 0;">
+        <p><strong>&sect; 4. Postanowienia koncowe</strong></p>
+        <p>1. Wszelkie zmiany niniejszej umowy wymagaja formy pisemnej pod rygorem niewaznosci.</p>
+        <p>2. W sprawach nieuregulowanych niniejsza umowa stosuje sie przepisy Kodeksu Cywilnego.</p>
+        <p>3. Umowe sporzadzono w dwoch jednobrzmiacych egzemplarzach, po jednym dla kazdej ze stron.</p>
+      </div>
+
+      <div style="margin-top: 60px; display: flex; justify-content: space-between;">
+        <div style="width: 45%; text-align: center;">
+          <div style="border-top: 1px solid #333; margin-top: 80px; padding-top: 5px;">Zleceniodawca</div>
+        </div>
+        <div style="width: 45%; text-align: center;">
+          <div style="border-top: 1px solid #333; margin-top: 80px; padding-top: 5px;">Zleceniobiorca</div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 export default function ContractSignPage() {
   const params = useParams();
   const token = params.token as string;
@@ -27,12 +93,12 @@ export default function ContractSignPage() {
   const [consentData, setConsentData] = useState(false);
 
   // Signature
-  const [, setSignatureEmpty] = useState(true);
+  const [signatureEmpty, setSignatureEmpty] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
   const loadContract = useCallback(async () => {
     try {
-      const res = await fetch(`/api/contracts/${token}`);
+      const res = await fetch(`/api/contracts/${token}?include=html`);
       if (!res.ok) throw new Error('Contract not found');
       const data = await res.json();
 
@@ -50,62 +116,12 @@ export default function ContractSignPage() {
 
       setContract(data);
 
-      // Render contract HTML for display
-      const templateHtml = `
-        <div style="font-family: Arial, sans-serif; max-width: 800px; margin: 0 auto; padding: 40px; line-height: 1.6;">
-          <h1 style="text-align: center; font-size: 18px;">UMOWA O SWIADCZENIE USLUG</h1>
-          <p style="text-align: center;">zawarta w dniu ${new Date(data.created_at).toLocaleDateString('pl-PL')}</p>
-
-          <div style="margin: 30px 0;">
-            <p><strong>Zleceniodawca:</strong></p>
-            <p>${data.client_name}</p>
-            <p>Adres: ${data.client_address || 'Nie podano'}</p>
-            <p>NIP: ${data.client_nip || 'Nie dotyczy'}</p>
-          </div>
-
-          <div style="margin: 30px 0;">
-            <p><strong>Zleceniobiorca:</strong></p>
-            <p>LukasMedia Sp. z o.o.</p>
-            <p>Adres: ul. Przykladowa 1, 00-001 Warszawa</p>
-            <p>NIP: 0000000000</p>
-          </div>
-
-          <div style="margin: 20px 0;">
-            <p><strong>&sect; 1. Przedmiot umowy</strong></p>
-            <p>Zleceniodawca zleca, a Zleceniobiorca zobowiazuje sie do wykonania nastepujacej uslugi:</p>
-            <p><strong>${data.product}</strong></p>
-          </div>
-
-          <div style="margin: 20px 0;">
-            <p><strong>&sect; 2. Okres obowiazywania</strong></p>
-            <p>Umowa obowiazuje od dnia <strong>${data.date_start}</strong> do dnia <strong>${data.date_end}</strong>.</p>
-          </div>
-
-          <div style="margin: 20px 0;">
-            <p><strong>&sect; 3. Wynagrodzenie</strong></p>
-            <p>Za wykonanie przedmiotu umowy Zleceniodawca zobowiazuje sie zaplacic wynagrodzenie:</p>
-            <p style="font-size: 16px; font-weight: bold;">${Number(data.amount).toFixed(2)} PLN netto</p>
-            <p>Platnosc nastapi przelewem w terminie 14 dni od daty wystawienia faktury.</p>
-          </div>
-
-          <div style="margin: 20px 0;">
-            <p><strong>&sect; 4. Postanowienia koncowe</strong></p>
-            <p>1. Wszelkie zmiany niniejszej umowy wymagaja formy pisemnej pod rygorem niewaznosci.</p>
-            <p>2. W sprawach nieuregulowanych niniejsza umowa stosuje sie przepisy Kodeksu Cywilnego.</p>
-            <p>3. Umowe sporzadzono w dwoch jednobrzmiacych egzemplarzach, po jednym dla kazdej ze stron.</p>
-          </div>
-
-          <div style="margin-top: 60px; display: flex; justify-content: space-between;">
-            <div style="width: 45%; text-align: center;">
-              <div style="border-top: 1px solid #333; margin-top: 80px; padding-top: 5px;">Zleceniodawca</div>
-            </div>
-            <div style="width: 45%; text-align: center;">
-              <div style="border-top: 1px solid #333; margin-top: 80px; padding-top: 5px;">Zleceniobiorca</div>
-            </div>
-          </div>
-        </div>
-      `;
-      setHtmlContent(templateHtml);
+      // Use server-rendered HTML, fallback to client-side build
+      if (data.rendered_html) {
+        setHtmlContent(data.rendered_html);
+      } else {
+        setHtmlContent(buildFallbackHtml(data));
+      }
       setStep('read');
     } catch {
       setErrorMsg('Nie znaleziono umowy');
@@ -172,7 +188,7 @@ export default function ContractSignPage() {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50">
         <div className="bg-white shadow-lg rounded-lg p-8 max-w-md text-center">
-          <div className="text-5xl mb-4">✅</div>
+          <div className="text-5xl mb-4">&#10004;</div>
           <h2 className="text-2xl font-semibold mb-4">Umowa podpisana!</h2>
           <p className="text-gray-600">
             Dziekujemy za podpisanie umowy. Kopia zostanie wyslana na podany adres.
@@ -281,6 +297,11 @@ export default function ContractSignPage() {
                   onSignatureChange={(isEmpty) => setSignatureEmpty(isEmpty)}
                   onSave={handleSignature}
                 />
+                {signatureEmpty && (
+                  <p className="text-sm text-amber-600 mt-2 text-center">
+                    Narysuj podpis przed zatwierdzeniem
+                  </p>
+                )}
                 <div className="mt-4">
                   <button
                     onClick={() => setStep('consent')}

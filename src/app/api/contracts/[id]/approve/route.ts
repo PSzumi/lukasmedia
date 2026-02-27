@@ -1,14 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabase } from '@/lib/supabase';
+import { isValidUUID } from '@/lib/validation';
 import { sendWhatsAppMessage } from '@/lib/whatsapp';
+import { updateContractRow } from '@/lib/google-sheets';
 
-// POST: Approve contract and generate client signing link
+// POST: Approve contract (draft → sent) and generate client signing link
 export async function POST(
   request: NextRequest,
   { params }: { params: { id: string } }
 ) {
   try {
     const { id } = params;
+
+    if (!isValidUUID(id)) {
+      return NextResponse.json({ error: 'Invalid contract ID format' }, { status: 400 });
+    }
 
     // Find contract
     const { data: contract, error: findError } = await supabase
@@ -28,7 +34,7 @@ export async function POST(
       );
     }
 
-    // Update status to approved
+    // Approve: transition from draft → sent
     const { error: updateError } = await supabase
       .from('contracts')
       .update({
@@ -58,6 +64,9 @@ export async function POST(
         console.error('WhatsApp notification error:', e);
       }
     }
+
+    // Update Google Sheets
+    updateContractRow(contract.id, { status: 'sent', signLink });
 
     return NextResponse.json({
       status: 'sent',

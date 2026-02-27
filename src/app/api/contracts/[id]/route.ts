@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabase } from '@/lib/supabase';
-import { generateContractHtml, saveContractPdf } from '@/lib/contract-generator';
+import { generateContractHtml, saveContractHtml } from '@/lib/contract-generator';
+import { isValidUUID, validateDate, validateAmount } from '@/lib/validation';
 
 // GET: Get contract by ID or token
 export async function GET(
@@ -10,21 +11,33 @@ export async function GET(
   const { id } = params;
 
   // Try by token first, then by ID
-  const query = supabase.from('contracts').select('*');
-
-  if (id.includes('-')) {
-    // UUID format - could be id or token
-    const { data } = await query.eq('token', id).single();
-    if (data) return NextResponse.json(data);
-
-    const { data: byId } = await supabase.from('contracts').select('*').eq('id', id).single();
-    if (byId) return NextResponse.json(byId);
-  } else {
-    const { data } = await query.eq('token', id).single();
-    if (data) return NextResponse.json(data);
+  const { data } = await supabase.from('contracts').select('*').eq('token', id).single();
+  if (!data) {
+    if (isValidUUID(id)) {
+      const { data: byId } = await supabase.from('contracts').select('*').eq('id', id).single();
+      if (byId) {
+        const result = await maybeIncludeHtml(request, byId);
+        return NextResponse.json(result);
+      }
+    }
+    return NextResponse.json({ error: 'Contract not found' }, { status: 404 });
   }
 
-  return NextResponse.json({ error: 'Contract not found' }, { status: 404 });
+  const result = await maybeIncludeHtml(request, data);
+  return NextResponse.json(result);
+}
+
+async function maybeIncludeHtml(request: NextRequest, contract: Record<string, unknown>) {
+  const include = request.nextUrl.searchParams.get('include');
+  if (include === 'html') {
+    try {
+      const renderedHtml = await generateContractHtml(contract as unknown as import('@/lib/supabase').Contract);
+      return { ...contract, rendered_html: renderedHtml };
+    } catch {
+      return { ...contract, rendered_html: null };
+    }
+  }
+  return contract;
 }
 
 // PATCH: Update contract
@@ -35,6 +48,17 @@ export async function PATCH(
   try {
     const { id } = params;
     const body = await request.json();
+
+    // Validate individual fields if present
+    if (body.amount !== undefined && !validateAmount(body.amount)) {
+      return NextResponse.json({ error: 'Amount must be a positive number' }, { status: 400 });
+    }
+    if (body.date_start !== undefined && !validateDate(body.date_start)) {
+      return NextResponse.json({ error: 'Invalid date_start format' }, { status: 400 });
+    }
+    if (body.date_end !== undefined && !validateDate(body.date_end)) {
+      return NextResponse.json({ error: 'Invalid date_end format' }, { status: 400 });
+    }
 
     const allowedFields = [
       'client_name', 'client_address', 'client_nip',
@@ -49,11 +73,23 @@ export async function PATCH(
     }
 
     // Find contract (by token or id)
-    const { data: existing } = await supabase
+    let existing;
+    const { data: byToken } = await supabase
       .from('contracts')
       .select('id')
-      .or(`token.eq.${id},id.eq.${id}`)
+      .eq('token', id)
       .single();
+
+    if (byToken) {
+      existing = byToken;
+    } else if (isValidUUID(id)) {
+      const { data: byId } = await supabase
+        .from('contracts')
+        .select('id')
+        .eq('id', id)
+        .single();
+      existing = byId;
+    }
 
     if (!existing) {
       return NextResponse.json({ error: 'Contract not found' }, { status: 404 });
@@ -75,9 +111,9 @@ export async function PATCH(
     if (contentFields.some(f => body[f] !== undefined)) {
       try {
         const html = await generateContractHtml(data);
-        await saveContractPdf(data.id, html);
+        await saveContractHtml(data.id, html);
       } catch (genError) {
-        console.error('PDF regeneration error:', genError);
+        console.error('HTML regeneration error:', genError);
       }
     }
 
@@ -95,11 +131,23 @@ export async function DELETE(
 ) {
   const { id } = params;
 
-  const { data: existing } = await supabase
+  let existing;
+  const { data: byToken } = await supabase
     .from('contracts')
     .select('id')
-    .or(`token.eq.${id},id.eq.${id}`)
+    .eq('token', id)
     .single();
+
+  if (byToken) {
+    existing = byToken;
+  } else if (isValidUUID(id)) {
+    const { data: byId } = await supabase
+      .from('contracts')
+      .select('id')
+      .eq('id', id)
+      .single();
+    existing = byId;
+  }
 
   if (!existing) {
     return NextResponse.json({ error: 'Contract not found' }, { status: 404 });

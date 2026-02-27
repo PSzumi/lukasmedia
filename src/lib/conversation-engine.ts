@@ -2,6 +2,7 @@ import { supabase } from './supabase';
 import { sendWhatsAppMessage } from './whatsapp';
 import { parseReservationText } from './reservation-parser';
 import { createCalendarEvent } from './google-calendar';
+import { appendContractRow } from './google-sheets';
 import { v4 as uuidv4 } from 'uuid';
 import type { Conversation } from './supabase';
 
@@ -150,7 +151,7 @@ async function createContractFromConversation(context: Record<string, string>, s
     .limit(1)
     .single();
 
-  const { error } = await supabase.from('contracts').insert({
+  const { data: contract, error } = await supabase.from('contracts').insert({
     token,
     salesperson_id: salespersonId,
     template_id: template?.id || null,
@@ -162,9 +163,39 @@ async function createContractFromConversation(context: Record<string, string>, s
     date_start: context.date_start,
     date_end: context.date_end,
     status: 'draft',
-  });
+  }).select().single();
 
   if (error) throw new Error(`Failed to create contract: ${error.message}`);
+
+  // Log to Google Sheets
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://app.example.com';
+  let salespersonName: string | null = null;
+  if (salespersonId) {
+    const { data: sp } = await supabase
+      .from('salespeople')
+      .select('name')
+      .eq('id', salespersonId)
+      .single();
+    salespersonName = sp?.name || null;
+  }
+
+  appendContractRow({
+    id: contract.id,
+    clientName: contract.client_name,
+    product: contract.product,
+    amount: contract.amount,
+    dateStart: contract.date_start,
+    dateEnd: contract.date_end,
+    clientAddress: contract.client_address,
+    clientNip: contract.client_nip,
+    salespersonName,
+    status: 'draft',
+    reviewLink: `${appUrl}/contract/${token}/review`,
+    signLink: null,
+    createdAt: contract.created_at,
+    signedAt: null,
+  });
+
   return token;
 }
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import type { Contract } from '@/lib/supabase';
 
 interface ContractEditorProps {
@@ -27,6 +27,21 @@ export default function ContractEditor({
   });
   const [saving, setSaving] = useState(false);
   const [approving, setApproving] = useState(false);
+
+  // Re-sync form when contract prop changes (e.g. after save)
+  // updated_at changes whenever any field changes, so it's sufficient as a trigger
+  useEffect(() => {
+    setFormData({
+      client_name: contract.client_name,
+      client_address: contract.client_address || '',
+      client_nip: contract.client_nip || '',
+      product: contract.product,
+      amount: contract.amount.toString(),
+      date_start: contract.date_start,
+      date_end: contract.date_end,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [contract.id, contract.updated_at]);
 
   const handleChange = (field: string, value: string) => {
     setFormData((prev) => ({ ...prev, [field]: value }));

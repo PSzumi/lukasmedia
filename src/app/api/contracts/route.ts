@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabase } from '@/lib/supabase';
-import { generateContractHtml, saveContractPdf } from '@/lib/contract-generator';
+import { generateContractHtml, saveContractHtml } from '@/lib/contract-generator';
+import { validateDate, validateAmount } from '@/lib/validation';
+import { appendContractRow } from '@/lib/google-sheets';
 import { v4 as uuidv4 } from 'uuid';
 
 // GET: List contracts
@@ -39,6 +41,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (!validateAmount(amount)) {
+      return NextResponse.json({ error: 'Amount must be a positive number' }, { status: 400 });
+    }
+
+    if (!validateDate(date_start) || !validateDate(date_end)) {
+      return NextResponse.json({ error: 'Invalid date format, expected YYYY-MM-DD' }, { status: 400 });
+    }
+
     const token = uuidv4();
 
     // Get template
@@ -74,18 +84,49 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
-    // Generate and save contract HTML/PDF
+    // Generate and save contract HTML
     try {
       const html = await generateContractHtml(contract);
-      const pdfPath = await saveContractPdf(contract.id, html);
+      const pdfPath = await saveContractHtml(contract.id, html);
 
       await supabase
         .from('contracts')
         .update({ pdf_path: pdfPath })
         .eq('id', contract.id);
+
+      contract.pdf_path = pdfPath;
     } catch (genError) {
-      console.error('PDF generation error:', genError);
+      console.error('HTML generation error:', genError);
     }
+
+    // Log to Google Sheets
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://app.example.com';
+    let salespersonName: string | null = null;
+    if (contract.salesperson_id) {
+      const { data: sp } = await supabase
+        .from('salespeople')
+        .select('name')
+        .eq('id', contract.salesperson_id)
+        .single();
+      salespersonName = sp?.name || null;
+    }
+
+    appendContractRow({
+      id: contract.id,
+      clientName: contract.client_name,
+      product: contract.product,
+      amount: contract.amount,
+      dateStart: contract.date_start,
+      dateEnd: contract.date_end,
+      clientAddress: contract.client_address,
+      clientNip: contract.client_nip,
+      salespersonName,
+      status: 'draft',
+      reviewLink: `${appUrl}/contract/${contract.token}/review`,
+      signLink: null,
+      createdAt: contract.created_at,
+      signedAt: null,
+    });
 
     return NextResponse.json(contract, { status: 201 });
   } catch (error) {

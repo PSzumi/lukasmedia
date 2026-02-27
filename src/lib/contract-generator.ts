@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { escapeHtml } from './sanitize';
 import type { Contract, ContractTemplate } from './supabase';
 
 interface ContractData {
@@ -22,12 +23,10 @@ function formatDate(dateStr: string): string {
 }
 
 function numberToWords(num: number): string {
-  // Simplified Polish number to words converter
-  const ones = ['', 'jeden', 'dwa', 'trzy', 'cztery', 'piec', 'szesc', 'siedem', 'osiem', 'dziewiec'];
-  const teens = ['dziesiec', 'jedenascie', 'dwanascie', 'trzynascie', 'czternascie', 'pietnascie', 'szesnascie', 'siedemnascie', 'osiemnascie', 'dziewietnascie'];
-  const tens = ['', 'dziesiec', 'dwadziescia', 'trzydziesci', 'czterdziesci', 'piecdziesiat', 'szescdziesiat', 'siedemdziesiat', 'osiemdziesiat', 'dziewiecdziesiat'];
-  const hundreds = ['', 'sto', 'dwiescie', 'trzysta', 'czterysta', 'piecset', 'szescset', 'siedemset', 'osiemset', 'dziewiecset'];
-  // thousands forms used inline below
+  const ones = ['', 'jeden', 'dwa', 'trzy', 'cztery', 'pięć', 'sześć', 'siedem', 'osiem', 'dziewięć'];
+  const teens = ['dziesięć', 'jedenaście', 'dwanaście', 'trzynaście', 'czternaście', 'piętnaście', 'szesnaście', 'siedemnaście', 'osiemnaście', 'dziewiętnaście'];
+  const tens = ['', 'dziesięć', 'dwadzieścia', 'trzydzieści', 'czterdzieści', 'pięćdziesiąt', 'sześćdziesiąt', 'siedemdziesiąt', 'osiemdziesiąt', 'dziewięćdziesiąt'];
+  const hundreds = ['', 'sto', 'dwieście', 'trzysta', 'czterysta', 'pięćset', 'sześćset', 'siedemset', 'osiemset', 'dziewięćset'];
 
   if (num === 0) return 'zero';
 
@@ -38,9 +37,9 @@ function numberToWords(num: number): string {
 
   if (integer >= 1000) {
     const th = Math.floor(integer / 1000);
-    if (th === 1) result += 'tysiac ';
-    else if (th >= 2 && th <= 4) result += ones[th] + ' tysiace ';
-    else result += ones[th] + ' tysiecy ';
+    if (th === 1) result += 'tysiąc ';
+    else if (th >= 2 && th <= 4) result += ones[th] + ' tysiące ';
+    else result += ones[th] + ' tysięcy ';
   }
 
   const remainder = integer % 1000;
@@ -77,16 +76,16 @@ export function renderContractHtml(template: string, data: ContractData): string
   });
 
   return template
-    .replace(/\{\{client_name\}\}/g, data.client_name)
-    .replace(/\{\{client_address\}\}/g, data.client_address || 'Nie podano')
-    .replace(/\{\{client_nip\}\}/g, data.client_nip || 'Nie dotyczy')
-    .replace(/\{\{product\}\}/g, data.product)
-    .replace(/\{\{amount\}\}/g, data.amount.toFixed(2))
-    .replace(/\{\{amount_words\}\}/g, numberToWords(data.amount))
-    .replace(/\{\{date_start\}\}/g, formatDate(data.date_start))
-    .replace(/\{\{date_end\}\}/g, formatDate(data.date_end))
-    .replace(/\{\{current_date\}\}/g, today)
-    .replace(/\{\{contract_number\}\}/g, data.contract_number || `U/${new Date().getFullYear()}/${Date.now().toString().slice(-6)}`);
+    .replace(/\{\{client_name\}\}/g, escapeHtml(data.client_name))
+    .replace(/\{\{client_address\}\}/g, escapeHtml(data.client_address || 'Nie podano'))
+    .replace(/\{\{client_nip\}\}/g, escapeHtml(data.client_nip || 'Nie dotyczy'))
+    .replace(/\{\{product\}\}/g, escapeHtml(data.product))
+    .replace(/\{\{amount\}\}/g, escapeHtml(data.amount.toFixed(2)))
+    .replace(/\{\{amount_words\}\}/g, escapeHtml(numberToWords(data.amount)))
+    .replace(/\{\{date_start\}\}/g, escapeHtml(formatDate(data.date_start)))
+    .replace(/\{\{date_end\}\}/g, escapeHtml(formatDate(data.date_end)))
+    .replace(/\{\{current_date\}\}/g, escapeHtml(today))
+    .replace(/\{\{contract_number\}\}/g, escapeHtml(data.contract_number || `U/${new Date().getFullYear()}/${Date.now().toString().slice(-6)}`));
 }
 
 export async function generateContractHtml(contract: Contract): Promise<string> {
@@ -128,7 +127,7 @@ export async function generateContractHtml(contract: Contract): Promise<string> 
   });
 }
 
-export async function saveContractPdf(contractId: string, htmlContent: string): Promise<string> {
+export async function saveContractHtml(contractId: string, htmlContent: string): Promise<string> {
   const fileName = `contracts/${contractId}.html`;
 
   // Store the HTML (will be rendered client-side or via a PDF service)

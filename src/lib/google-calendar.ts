@@ -3,7 +3,12 @@ import { google } from 'googleapis';
 const CALENDAR_ID = process.env.GOOGLE_CALENDAR_ID!;
 
 function getCalendarClient() {
-  const serviceAccountKey = JSON.parse(process.env.GOOGLE_SERVICE_ACCOUNT_KEY || '{}');
+  let serviceAccountKey: Record<string, unknown>;
+  try {
+    serviceAccountKey = JSON.parse(process.env.GOOGLE_SERVICE_ACCOUNT_KEY || '{}');
+  } catch {
+    throw new Error('Invalid GOOGLE_SERVICE_ACCOUNT_KEY JSON');
+  }
 
   const auth = new google.auth.GoogleAuth({
     credentials: serviceAccountKey,

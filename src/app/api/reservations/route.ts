@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabase } from '@/lib/supabase';
+import { validateDate, validateTime } from '@/lib/validation';
 import { createCalendarEvent, updateCalendarEvent, deleteCalendarEvent } from '@/lib/google-calendar';
 
 // GET: List reservations
@@ -42,6 +43,14 @@ export async function POST(request: NextRequest) {
         { error: 'Missing required fields: client_name, date, time' },
         { status: 400 }
       );
+    }
+
+    if (!validateDate(date)) {
+      return NextResponse.json({ error: 'Invalid date format, expected YYYY-MM-DD' }, { status: 400 });
+    }
+
+    if (!validateTime(time)) {
+      return NextResponse.json({ error: 'Invalid time format, expected HH:MM' }, { status: 400 });
     }
 
     // Create reservation in DB
