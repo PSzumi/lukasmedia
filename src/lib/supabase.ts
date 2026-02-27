@@ -1,0 +1,86 @@
+import { createClient, SupabaseClient } from '@supabase/supabase-js';
+
+let _supabase: SupabaseClient | null = null;
+
+// Server-side client with service role key (full access) - lazy initialized
+export const supabase = new Proxy({} as SupabaseClient, {
+  get(_target, prop) {
+    if (!_supabase) {
+      _supabase = createClient(
+        process.env.NEXT_PUBLIC_SUPABASE_URL!,
+        process.env.SUPABASE_SERVICE_ROLE_KEY!
+      );
+    }
+    return (_supabase as unknown as Record<string, unknown>)[prop as string];
+  },
+});
+
+// Public client for client-side operations (limited access)
+export function createPublicClient() {
+  return createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+  );
+}
+
+// Database types
+export interface Salesperson {
+  id: string;
+  name: string;
+  phone: string;
+  created_at: string;
+}
+
+export interface Conversation {
+  id: string;
+  salesperson_id: string;
+  phone: string;
+  state: string;
+  context: Record<string, string>;
+  type: 'contract' | 'reservation' | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ContractTemplate {
+  id: string;
+  name: string;
+  html_content: string;
+  created_at: string;
+}
+
+export interface Contract {
+  id: string;
+  token: string;
+  salesperson_id: string;
+  template_id: string;
+  client_name: string;
+  client_address: string | null;
+  client_nip: string | null;
+  product: string;
+  amount: number;
+  date_start: string;
+  date_end: string;
+  status: 'draft' | 'approved' | 'sent' | 'signed' | 'cancelled';
+  pdf_path: string | null;
+  signed_pdf_path: string | null;
+  signature_image: string | null;
+  scroll_completed_at: string | null;
+  signed_at: string | null;
+  calendar_event_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Reservation {
+  id: string;
+  salesperson_id: string;
+  client_name: string;
+  date: string;
+  time: string;
+  description: string | null;
+  calendar_event_id: string | null;
+  status: 'active' | 'cancelled';
+  created_at: string;
+  updated_at: string;
+}

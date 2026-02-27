@@ -1,0 +1,299 @@
+'use client';
+
+import { useEffect, useState, useCallback } from 'react';
+import { useParams } from 'next/navigation';
+import ScrollTracker from '@/components/ScrollTracker';
+import ConsentCheckbox from '@/components/ConsentCheckbox';
+import SignaturePad from '@/components/SignaturePad';
+import type { Contract } from '@/lib/supabase';
+
+type Step = 'loading' | 'read' | 'consent' | 'sign' | 'done' | 'error';
+
+export default function ContractSignPage() {
+  const params = useParams();
+  const token = params.token as string;
+
+  const [contract, setContract] = useState<Contract | null>(null);
+  const [htmlContent, setHtmlContent] = useState('');
+  const [step, setStep] = useState<Step>('loading');
+  const [errorMsg, setErrorMsg] = useState('');
+
+  // Scroll tracking
+  const [scrollCompleted, setScrollCompleted] = useState(false);
+  const [scrollCompletedAt, setScrollCompletedAt] = useState<string | null>(null);
+
+  // Consent
+  const [consentTerms, setConsentTerms] = useState(false);
+  const [consentData, setConsentData] = useState(false);
+
+  // Signature
+  const [, setSignatureEmpty] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+
+  const loadContract = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/contracts/${token}`);
+      if (!res.ok) throw new Error('Contract not found');
+      const data = await res.json();
+
+      if (data.status === 'signed') {
+        setContract(data);
+        setStep('done');
+        return;
+      }
+
+      if (data.status !== 'sent') {
+        setErrorMsg('Ta umowa nie jest gotowa do podpisu.');
+        setStep('error');
+        return;
+      }
+
+      setContract(data);
+
+      // Render contract HTML for display
+      const templateHtml = `
+        <div style="font-family: Arial, sans-serif; max-width: 800px; margin: 0 auto; padding: 40px; line-height: 1.6;">
+          <h1 style="text-align: center; font-size: 18px;">UMOWA O SWIADCZENIE USLUG</h1>
+          <p style="text-align: center;">zawarta w dniu ${new Date(data.created_at).toLocaleDateString('pl-PL')}</p>
+
+          <div style="margin: 30px 0;">
+            <p><strong>Zleceniodawca:</strong></p>
+            <p>${data.client_name}</p>
+            <p>Adres: ${data.client_address || 'Nie podano'}</p>
+            <p>NIP: ${data.client_nip || 'Nie dotyczy'}</p>
+          </div>
+
+          <div style="margin: 30px 0;">
+            <p><strong>Zleceniobiorca:</strong></p>
+            <p>LukasMedia Sp. z o.o.</p>
+            <p>Adres: ul. Przykladowa 1, 00-001 Warszawa</p>
+            <p>NIP: 0000000000</p>
+          </div>
+
+          <div style="margin: 20px 0;">
+            <p><strong>&sect; 1. Przedmiot umowy</strong></p>
+            <p>Zleceniodawca zleca, a Zleceniobiorca zobowiazuje sie do wykonania nastepujacej uslugi:</p>
+            <p><strong>${data.product}</strong></p>
+          </div>
+
+          <div style="margin: 20px 0;">
+            <p><strong>&sect; 2. Okres obowiazywania</strong></p>
+            <p>Umowa obowiazuje od dnia <strong>${data.date_start}</strong> do dnia <strong>${data.date_end}</strong>.</p>
+          </div>
+
+          <div style="margin: 20px 0;">
+            <p><strong>&sect; 3. Wynagrodzenie</strong></p>
+            <p>Za wykonanie przedmiotu umowy Zleceniodawca zobowiazuje sie zaplacic wynagrodzenie:</p>
+            <p style="font-size: 16px; font-weight: bold;">${Number(data.amount).toFixed(2)} PLN netto</p>
+            <p>Platnosc nastapi przelewem w terminie 14 dni od daty wystawienia faktury.</p>
+          </div>
+
+          <div style="margin: 20px 0;">
+            <p><strong>&sect; 4. Postanowienia koncowe</strong></p>
+            <p>1. Wszelkie zmiany niniejszej umowy wymagaja formy pisemnej pod rygorem niewaznosci.</p>
+            <p>2. W sprawach nieuregulowanych niniejsza umowa stosuje sie przepisy Kodeksu Cywilnego.</p>
+            <p>3. Umowe sporzadzono w dwoch jednobrzmiacych egzemplarzach, po jednym dla kazdej ze stron.</p>
+          </div>
+
+          <div style="margin-top: 60px; display: flex; justify-content: space-between;">
+            <div style="width: 45%; text-align: center;">
+              <div style="border-top: 1px solid #333; margin-top: 80px; padding-top: 5px;">Zleceniodawca</div>
+            </div>
+            <div style="width: 45%; text-align: center;">
+              <div style="border-top: 1px solid #333; margin-top: 80px; padding-top: 5px;">Zleceniobiorca</div>
+            </div>
+          </div>
+        </div>
+      `;
+      setHtmlContent(templateHtml);
+      setStep('read');
+    } catch {
+      setErrorMsg('Nie znaleziono umowy');
+      setStep('error');
+    }
+  }, [token]);
+
+  useEffect(() => {
+    loadContract();
+  }, [loadContract]);
+
+  const handleScrollComplete = useCallback(() => {
+    setScrollCompleted(true);
+    setScrollCompletedAt(new Date().toISOString());
+  }, []);
+
+  const handleSignature = async (dataUrl: string) => {
+    if (!contract) return;
+    setSubmitting(true);
+
+    try {
+      const res = await fetch(`/api/contracts/${token}/sign`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          signature_image: dataUrl,
+          scroll_completed_at: scrollCompletedAt,
+        }),
+      });
+
+      if (!res.ok) {
+        const err = await res.json();
+        alert(`Blad: ${err.error}`);
+        return;
+      }
+
+      setStep('done');
+    } catch {
+      alert('Wystapil blad podczas podpisywania. Sprobuj ponownie.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (step === 'loading') {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+        <div className="text-gray-500">Ladowanie umowy...</div>
+      </div>
+    );
+  }
+
+  if (step === 'error') {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+        <div className="text-center">
+          <p className="text-red-600 text-lg">{errorMsg}</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (step === 'done') {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+        <div className="bg-white shadow-lg rounded-lg p-8 max-w-md text-center">
+          <div className="text-5xl mb-4">✅</div>
+          <h2 className="text-2xl font-semibold mb-4">Umowa podpisana!</h2>
+          <p className="text-gray-600">
+            Dziekujemy za podpisanie umowy. Kopia zostanie wyslana na podany adres.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <main className="min-h-screen bg-gray-50">
+      <div className="max-w-3xl mx-auto py-8 px-4">
+        {/* Header */}
+        <div className="text-center mb-6">
+          <h1 className="text-2xl font-bold text-gray-900">Podpisywanie umowy</h1>
+          <p className="text-gray-500 mt-1">
+            {contract?.client_name} &mdash; {contract?.product}
+          </p>
+        </div>
+
+        {/* Step 1: Read contract */}
+        {step === 'read' && (
+          <div className="bg-white shadow-lg rounded-lg overflow-hidden">
+            <ScrollTracker onScrollComplete={handleScrollComplete}>
+              <div
+                className="p-8"
+                dangerouslySetInnerHTML={{ __html: htmlContent }}
+              />
+            </ScrollTracker>
+
+            <div className="border-t p-6 text-center">
+              <button
+                onClick={() => setStep('consent')}
+                disabled={!scrollCompleted}
+                className={`px-8 py-3 text-sm font-medium rounded-md transition-colors ${
+                  scrollCompleted
+                    ? 'bg-blue-600 text-white hover:bg-blue-700'
+                    : 'bg-gray-300 text-gray-500 cursor-not-allowed'
+                }`}
+              >
+                {scrollCompleted ? 'Dalej' : 'Przewin do konca dokumentu'}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Step 2: Consent */}
+        {step === 'consent' && (
+          <div className="bg-white shadow-lg rounded-lg p-8">
+            <h2 className="text-lg font-semibold mb-6">Zgody</h2>
+
+            <div className="space-y-4 mb-8">
+              <ConsentCheckbox
+                label="Akceptuje warunki umowy przedstawionej powyzej"
+                checked={consentTerms}
+                onChange={setConsentTerms}
+                required
+              />
+              <ConsentCheckbox
+                label="Potwierdzam poprawnosc moich danych osobowych zawartych w umowie"
+                checked={consentData}
+                onChange={setConsentData}
+                required
+              />
+            </div>
+
+            <div className="flex gap-3">
+              <button
+                onClick={() => setStep('read')}
+                className="px-6 py-3 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50"
+              >
+                Wstecz
+              </button>
+              <button
+                onClick={() => setStep('sign')}
+                disabled={!consentTerms || !consentData}
+                className={`flex-1 px-6 py-3 text-sm font-medium rounded-md transition-colors ${
+                  consentTerms && consentData
+                    ? 'bg-blue-600 text-white hover:bg-blue-700'
+                    : 'bg-gray-300 text-gray-500 cursor-not-allowed'
+                }`}
+              >
+                Przejdz do podpisu
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Step 3: Signature */}
+        {step === 'sign' && (
+          <div className="bg-white shadow-lg rounded-lg p-8">
+            <h2 className="text-lg font-semibold mb-2">Podpis</h2>
+            <p className="text-gray-500 text-sm mb-6">
+              Narysuj swoj podpis w polu ponizej
+            </p>
+
+            {submitting && (
+              <div className="text-center py-8 text-gray-500">
+                Zapisywanie podpisu...
+              </div>
+            )}
+
+            {!submitting && (
+              <>
+                <SignaturePad
+                  onSignatureChange={(isEmpty) => setSignatureEmpty(isEmpty)}
+                  onSave={handleSignature}
+                />
+                <div className="mt-4">
+                  <button
+                    onClick={() => setStep('consent')}
+                    className="px-4 py-2 text-sm text-gray-600 hover:text-gray-800"
+                  >
+                    &larr; Wstecz
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    </main>
+  );
+}
