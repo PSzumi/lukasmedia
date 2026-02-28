@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 const SECRET = 'test-secret-that-is-at-least-32-chars-long!!';
 process.env.SESSION_SECRET = SECRET;
 
-const { createSessionToken, verifySessionToken, verifySessionFromValue } = await import('./auth');
+const { createSessionToken, verifySessionToken, verifySessionFromValue, timingSafeStringEqual } = await import('./auth');
 
 describe('auth', () => {
   describe('createSessionToken + verifySessionToken', () => {
@@ -93,6 +93,54 @@ describe('auth', () => {
 
     it('returns null for invalid token', async () => {
       expect(await verifySessionFromValue('garbage')).toBeNull();
+    });
+  });
+
+  describe('timingSafeStringEqual', () => {
+    it('returns true for equal strings', () => {
+      expect(timingSafeStringEqual('hello', 'hello')).toBe(true);
+    });
+
+    it('returns false for different strings', () => {
+      expect(timingSafeStringEqual('hello', 'world')).toBe(false);
+    });
+
+    it('returns false for different lengths', () => {
+      expect(timingSafeStringEqual('short', 'much longer string')).toBe(false);
+    });
+  });
+
+  describe('session token with colon in name (FIX 12)', () => {
+    it('round-trips correctly when name contains colons', async () => {
+      const token = await createSessionToken({
+        role: 'sales',
+        id: 'sp-456',
+        name: 'Jan:Admin:Test',
+        phone: '48500222333',
+      });
+      const session = await verifySessionToken(token);
+      expect(session).toEqual({
+        role: 'sales',
+        id: 'sp-456',
+        name: 'Jan:Admin:Test',
+        phone: '48500222333',
+      });
+    });
+
+    it('round-trips via verifySessionFromValue with colon in name', async () => {
+      const token = await createSessionToken({
+        role: 'sales',
+        id: 'sp-789',
+        name: 'Name:With:Colons',
+        phone: '48500333444',
+      });
+      const session = await verifySessionFromValue(token);
+      expect(session).toEqual({
+        role: 'sales',
+        id: 'sp-789',
+        name: 'Name:With:Colons',
+        phone: '48500333444',
+      });
     });
   });
 });

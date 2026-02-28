@@ -3,10 +3,10 @@ import { NextRequest } from 'next/server';
 
 // Chain mock with controllable single() and thenable
 const singleResults: Array<{ data: unknown; error: unknown }> = [];
-let queryResult: { data: unknown; error: unknown } = { data: [], error: null };
+let queryResult: { data: unknown; error: unknown; count?: number } = { data: [], error: null, count: 0 };
 
 const chain: Record<string, ReturnType<typeof vi.fn>> = {};
-const methods = ['select', 'insert', 'update', 'eq', 'ilike', 'gte', 'lte', 'order'];
+const methods = ['select', 'insert', 'update', 'eq', 'ilike', 'gte', 'lte', 'order', 'range'];
 for (const m of methods) {
   chain[m] = vi.fn().mockImplementation(() => chain);
 }
@@ -44,19 +44,22 @@ describe('GET /api/reservations', () => {
     singleResults.length = 0;
   });
 
-  it('returns active reservations', async () => {
+  it('returns active reservations with pagination', async () => {
     const reservations = [{ id: 'r-1', client_name: 'Jan' }];
-    queryResult = { data: reservations, error: null };
+    queryResult = { data: reservations, error: null, count: 1 };
 
     const request = new NextRequest('http://localhost/api/reservations');
     const response = await GET(request);
     expect(response.status).toBe(200);
-    const data = await response.json();
-    expect(data).toEqual(reservations);
+    const body = await response.json();
+    expect(body.data).toEqual(reservations);
+    expect(body.total).toBe(1);
+    expect(body.page).toBe(1);
+    expect(body.limit).toBe(50);
   });
 
   it('filters by client_name', async () => {
-    queryResult = { data: [], error: null };
+    queryResult = { data: [], error: null, count: 0 };
 
     const request = new NextRequest('http://localhost/api/reservations?client_name=Kowalski');
     await GET(request);
@@ -64,7 +67,7 @@ describe('GET /api/reservations', () => {
   });
 
   it('filters by date range', async () => {
-    queryResult = { data: [], error: null };
+    queryResult = { data: [], error: null, count: 0 };
 
     const request = new NextRequest('http://localhost/api/reservations?date_from=2026-01-01&date_to=2026-01-31');
     await GET(request);
@@ -136,13 +139,13 @@ describe('PATCH /api/reservations', () => {
 
   it('updates reservation', async () => {
     singleResults.push({
-      data: { id: 'r-1', calendar_event_id: 'cal-1', date: '2026-04-01', time: '14:00' },
+      data: { id: '550e8400-e29b-41d4-a716-446655440000', calendar_event_id: 'cal-1', date: '2026-04-01', time: '14:00' },
       error: null,
     });
 
     const request = new NextRequest('http://localhost', {
       method: 'PATCH',
-      body: JSON.stringify({ id: 'r-1', date: '2026-04-01', time: '14:00' }),
+      body: JSON.stringify({ id: '550e8400-e29b-41d4-a716-446655440000', date: '2026-04-01', time: '14:00' }),
     });
 
     const response = await PATCH(request);
@@ -158,6 +161,18 @@ describe('PATCH /api/reservations', () => {
     const response = await PATCH(request);
     expect(response.status).toBe(400);
   });
+
+  it('returns 400 for invalid UUID id', async () => {
+    const request = new NextRequest('http://localhost', {
+      method: 'PATCH',
+      body: JSON.stringify({ id: 'not-a-uuid', date: '2026-04-01' }),
+    });
+
+    const response = await PATCH(request);
+    expect(response.status).toBe(400);
+    const data = await response.json();
+    expect(data.error).toContain('UUID');
+  });
 });
 
 describe('DELETE /api/reservations', () => {
@@ -168,9 +183,9 @@ describe('DELETE /api/reservations', () => {
 
   it('cancels reservation and deletes calendar event', async () => {
     singleResults.push({ data: { calendar_event_id: 'cal-1' }, error: null });
-    queryResult = { error: null };
+    queryResult = { error: null, count: 0 };
 
-    const request = new NextRequest('http://localhost/api/reservations?id=r-1', { method: 'DELETE' });
+    const request = new NextRequest('http://localhost/api/reservations?id=550e8400-e29b-41d4-a716-446655440000', { method: 'DELETE' });
     const response = await DELETE(request);
 
     expect(response.status).toBe(200);
@@ -181,5 +196,13 @@ describe('DELETE /api/reservations', () => {
     const request = new NextRequest('http://localhost/api/reservations', { method: 'DELETE' });
     const response = await DELETE(request);
     expect(response.status).toBe(400);
+  });
+
+  it('returns 400 for invalid UUID id', async () => {
+    const request = new NextRequest('http://localhost/api/reservations?id=not-a-uuid', { method: 'DELETE' });
+    const response = await DELETE(request);
+    expect(response.status).toBe(400);
+    const data = await response.json();
+    expect(data.error).toContain('ID rezerwacji');
   });
 });

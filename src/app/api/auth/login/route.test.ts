@@ -9,6 +9,15 @@ const mockSetSessionCookie = vi.fn();
 vi.mock('@/lib/auth', () => ({
   createSessionToken: (...args: unknown[]) => mockCreateSessionToken(...args),
   setSessionCookie: (...args: unknown[]) => mockSetSessionCookie(...args),
+  timingSafeStringEqual: (a: string, b: string) => {
+    const encoder = new TextEncoder();
+    const bufA = encoder.encode(a);
+    const bufB = encoder.encode(b);
+    if (bufA.length !== bufB.length) return false;
+    let result = 0;
+    for (let i = 0; i < bufA.length; i++) result |= bufA[i] ^ bufB[i];
+    return result === 0;
+  },
 }));
 
 // Mock supabase

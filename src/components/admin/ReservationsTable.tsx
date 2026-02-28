@@ -1,6 +1,7 @@
 'use client';
 
 import StatusBadge from './StatusBadge';
+import { t } from '@/lib/i18n';
 
 interface Reservation {
   id: string;
@@ -20,7 +21,7 @@ export default function ReservationsTable({ reservations }: ReservationsTablePro
   if (reservations.length === 0) {
     return (
       <div className="text-center py-12 text-gray-500">
-        Brak rezerwacji do wyświetlenia
+        {t['message.noReservations']}
       </div>
     );
   }
@@ -30,12 +31,12 @@ export default function ReservationsTable({ reservations }: ReservationsTablePro
       <table className="min-w-full divide-y divide-gray-200">
         <thead className="bg-gray-50">
           <tr>
-            <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Klient</th>
-            <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Data</th>
-            <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Godzina</th>
-            <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Opis</th>
-            <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
-            <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Kalendarz</th>
+            <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">{t['table.client']}</th>
+            <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">{t['table.date']}</th>
+            <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">{t['table.time']}</th>
+            <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">{t['table.description']}</th>
+            <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">{t['table.status']}</th>
+            <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">{t['table.calendar']}</th>
           </tr>
         </thead>
         <tbody className="bg-white divide-y divide-gray-200">
@@ -47,7 +48,7 @@ export default function ReservationsTable({ reservations }: ReservationsTablePro
               <td className="px-4 py-3 text-sm text-gray-600">{reservation.description || '—'}</td>
               <td className="px-4 py-3"><StatusBadge status={reservation.status} /></td>
               <td className="px-4 py-3 text-sm text-gray-600">
-                {reservation.calendar_event_id ? 'Zsynchronizowana' : '—'}
+                {reservation.calendar_event_id ? t['status.synchronized'] : '—'}
               </td>
             </tr>
           ))}

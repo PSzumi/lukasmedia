@@ -3,34 +3,36 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Sidebar from '@/components/admin/Sidebar';
+import { t } from '@/lib/i18n';
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    fetch('/api/auth/session')
-      .then(res => {
-        if (!res.ok) {
-          router.push('/login');
-          return;
-        }
-        return res.json();
-      })
-      .then(data => {
+    const controller = new AbortController();
+    async function checkSession() {
+      try {
+        const res = await fetch('/api/auth/session', { signal: controller.signal });
+        if (!res.ok) { router.push('/login'); return; }
+        const data = await res.json();
         if (data?.role === 'admin') {
           setReady(true);
         } else {
           router.push('/login');
         }
-      })
-      .catch(() => router.push('/login'));
+      } catch (e) {
+        if ((e as Error).name !== 'AbortError') router.push('/login');
+      }
+    }
+    checkSession();
+    return () => controller.abort();
   }, [router]);
 
   if (!ready) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-100">
-        <p className="text-gray-500">Ładowanie...</p>
+        <p className="text-gray-500">{t['loading.generic']}</p>
       </div>
     );
   }

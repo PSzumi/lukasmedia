@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { t } from '@/lib/i18n';
 
 interface Salesperson {
   id: string;
@@ -24,41 +25,55 @@ export default function SalespeopleTable({ salespeople, onRefresh }: Salespeople
 
   async function handleAdd() {
     setError('');
-    const res = await fetch('/api/salespeople', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: newName, phone: newPhone }),
-    });
-    if (!res.ok) {
-      const data = await res.json();
-      setError(data.error || 'Błąd dodawania');
-      return;
+    try {
+      const res = await fetch('/api/salespeople', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: newName, phone: newPhone }),
+      });
+      if (!res.ok) {
+        const data = await res.json();
+        setError(data.error || t['error.addFailed']);
+        return;
+      }
+      setNewName('');
+      setNewPhone('');
+      setShowAdd(false);
+      onRefresh();
+    } catch {
+      setError(t['error.connection']);
     }
-    setNewName('');
-    setNewPhone('');
-    setShowAdd(false);
-    onRefresh();
   }
 
   async function handleSave(id: string) {
     setError('');
-    const res = await fetch(`/api/salespeople/${id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: editName, phone: editPhone }),
-    });
-    if (!res.ok) {
-      const data = await res.json();
-      setError(data.error || 'Błąd zapisu');
-      return;
+    try {
+      const res = await fetch(`/api/salespeople/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: editName, phone: editPhone }),
+      });
+      if (!res.ok) {
+        const data = await res.json();
+        setError(data.error || t['error.saveFailed']);
+        return;
+      }
+      setEditingId(null);
+      onRefresh();
+    } catch {
+      setError(t['error.connection']);
     }
-    setEditingId(null);
-    onRefresh();
   }
 
   async function handleDelete(id: string) {
-    if (!confirm('Czy na pewno chcesz usunąć tego handlowca?')) return;
-    await fetch(`/api/salespeople/${id}`, { method: 'DELETE' });
+    if (!confirm(t['confirm.deleteSalesperson'])) return;
+    setError('');
+    const res = await fetch(`/api/salespeople/${id}`, { method: 'DELETE' });
+    if (!res.ok) {
+      const data = await res.json();
+      setError(data.error || t['error.deleteFailed']);
+      return;
+    }
     onRefresh();
   }
 
@@ -81,9 +96,9 @@ export default function SalespeopleTable({ salespeople, onRefresh }: Salespeople
         <table className="min-w-full divide-y divide-gray-200">
           <thead className="bg-gray-50">
             <tr>
-              <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Imię i nazwisko</th>
-              <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Telefon</th>
-              <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Akcje</th>
+              <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">{t['table.name']}</th>
+              <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">{t['table.phone']}</th>
+              <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">{t['table.actions']}</th>
             </tr>
           </thead>
           <tbody className="bg-white divide-y divide-gray-200">
@@ -112,13 +127,13 @@ export default function SalespeopleTable({ salespeople, onRefresh }: Salespeople
                         onClick={() => handleSave(sp.id)}
                         className="text-green-600 hover:text-green-800 text-sm font-medium"
                       >
-                        Zapisz
+                        {t['button.save']}
                       </button>
                       <button
                         onClick={() => setEditingId(null)}
                         className="text-gray-500 hover:text-gray-700 text-sm"
                       >
-                        Anuluj
+                        {t['button.cancel']}
                       </button>
                     </td>
                   </>
@@ -131,13 +146,13 @@ export default function SalespeopleTable({ salespeople, onRefresh }: Salespeople
                         onClick={() => startEdit(sp)}
                         className="text-blue-600 hover:text-blue-800 text-sm font-medium"
                       >
-                        Edytuj
+                        {t['button.edit']}
                       </button>
                       <button
                         onClick={() => handleDelete(sp.id)}
                         className="text-red-600 hover:text-red-800 text-sm font-medium"
                       >
-                        Usuń
+                        {t['button.delete']}
                       </button>
                     </td>
                   </>
@@ -151,18 +166,18 @@ export default function SalespeopleTable({ salespeople, onRefresh }: Salespeople
       {/* Add form */}
       {showAdd ? (
         <div className="mt-4 p-4 bg-gray-50 rounded-lg border border-gray-200">
-          <h4 className="text-sm font-medium text-gray-700 mb-3">Nowy handlowiec</h4>
+          <h4 className="text-sm font-medium text-gray-700 mb-3">{t['section.newSalesperson']}</h4>
           <div className="flex gap-3">
             <input
               type="text"
-              placeholder="Imię i nazwisko"
+              placeholder={t['placeholder.name']}
               value={newName}
               onChange={e => setNewName(e.target.value)}
               className="flex-1 px-3 py-2 border border-gray-300 rounded-md text-sm"
             />
             <input
               type="tel"
-              placeholder="Numer telefonu"
+              placeholder={t['placeholder.phone']}
               value={newPhone}
               onChange={e => setNewPhone(e.target.value)}
               className="flex-1 px-3 py-2 border border-gray-300 rounded-md text-sm"
@@ -171,13 +186,13 @@ export default function SalespeopleTable({ salespeople, onRefresh }: Salespeople
               onClick={handleAdd}
               className="px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-md hover:bg-blue-700"
             >
-              Dodaj
+              {t['button.add']}
             </button>
             <button
               onClick={() => { setShowAdd(false); setError(''); }}
               className="px-4 py-2 text-gray-600 text-sm hover:text-gray-800"
             >
-              Anuluj
+              {t['button.cancel']}
             </button>
           </div>
         </div>
@@ -186,7 +201,7 @@ export default function SalespeopleTable({ salespeople, onRefresh }: Salespeople
           onClick={() => setShowAdd(true)}
           className="mt-4 px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-md hover:bg-blue-700"
         >
-          + Dodaj handlowca
+          {t['button.addSalesperson']}
         </button>
       )}
     </div>

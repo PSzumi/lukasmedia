@@ -1,15 +1,7 @@
 import { supabase } from './supabase';
 import { escapeHtml } from './sanitize';
+import { PROVIDER, VAT_RATE } from './constants';
 import type { Contract, ContractItem, ContractTemplate } from './supabase';
-
-// Provider company info (hardcoded)
-const PROVIDER = {
-  name: 'CT MEDIA GROUP spółka z ograniczoną odpowiedzialnością',
-  short_name: 'CT MEDIA GROUP sp. z o.o.',
-  address: 'ul. Kościerska 8',
-  city: '89-600 Chojnice',
-  vat_id: '555 213 07 72',
-};
 
 interface ContractData {
   client_name: string;
@@ -56,6 +48,9 @@ export function numberToWords(num: number): string {
   const tens = ['', 'dziesięć', 'dwadzieścia', 'trzydzieści', 'czterdzieści', 'pięćdziesiąt', 'sześćdziesiąt', 'siedemdziesiąt', 'osiemdziesiąt', 'dziewięćdziesiąt'];
   const hundreds = ['', 'sto', 'dwieście', 'trzysta', 'czterysta', 'pięćset', 'sześćset', 'siedemset', 'osiemset', 'dziewięćset'];
 
+  // Round to 2 decimal places to avoid floating-point issues (e.g. 99.995 → 100.00)
+  num = Math.round(num * 100) / 100;
+
   if (num === 0) return 'zero';
 
   const integer = Math.floor(num);
@@ -65,9 +60,22 @@ export function numberToWords(num: number): string {
 
   if (integer >= 1000) {
     const th = Math.floor(integer / 1000);
-    if (th === 1) result += 'tysiąc ';
-    else if (th >= 2 && th <= 4) result += ones[th] + ' tysiące ';
-    else result += ones[th] + ' tysięcy ';
+    if (th === 1) {
+      result += 'tysiąc ';
+    } else if (th >= 10 && th <= 19) {
+      result += teens[th - 10] + ' tysięcy ';
+    } else {
+      if (th >= 20) result += tens[Math.floor(th / 10)] + ' ';
+      const thOnes = th % 10;
+      if (thOnes >= 2 && thOnes <= 4) {
+        result += ones[thOnes] + ' tysiące ';
+      } else if (thOnes === 1 && th > 1) {
+        result += ones[thOnes] + ' tysięcy ';
+      } else {
+        if (thOnes > 0) result += ones[thOnes] + ' ';
+        result += 'tysięcy ';
+      }
+    }
   }
 
   const remainder = integer % 1000;
@@ -86,6 +94,8 @@ export function numberToWords(num: number): string {
       result += ones[lastTwo % 10] + ' ';
     }
   }
+
+  if (result.trim() === '') result = 'zero ';
 
   result = result.trim() + ' PLN';
 
@@ -159,7 +169,7 @@ function generateRentalContractHtml(contract: Contract): string {
   const netSales = contract.net_sales ?? items.filter(i => i.type === 'Sale').reduce((s, i) => s + i.total, 0);
   const serviceFees = contract.service_fees ?? 0;
   const netTotal = contract.net_total ?? (netRental + netSales + serviceFees);
-  const taxTotal = contract.tax_total ?? Math.round(netTotal * 0.23 * 100) / 100;
+  const taxTotal = contract.tax_total ?? Math.round(netTotal * VAT_RATE * 100) / 100;
   const grossTotal = contract.gross_total ?? (netTotal + taxTotal);
 
   // Build items table rows

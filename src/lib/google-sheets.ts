@@ -1,22 +1,13 @@
 import { google } from 'googleapis';
+import { getGoogleAuth } from './google-auth';
+import { requireEnv } from './env';
 
-export const SPREADSHEET_ID = process.env.GOOGLE_SHEETS_SPREADSHEET_ID!;
+export const SPREADSHEET_ID = requireEnv('GOOGLE_SHEETS_SPREADSHEET_ID');
 const INPUT_SHEET_NAME = 'Nowe umowy';
 const PRODUCTS_SHEET_NAME = 'Produkty';
 
 export function getSheetsClient() {
-  let serviceAccountKey: Record<string, unknown>;
-  try {
-    serviceAccountKey = JSON.parse(process.env.GOOGLE_SERVICE_ACCOUNT_KEY || '{}');
-  } catch {
-    throw new Error('Invalid GOOGLE_SERVICE_ACCOUNT_KEY JSON');
-  }
-
-  const auth = new google.auth.GoogleAuth({
-    credentials: serviceAccountKey,
-    scopes: ['https://www.googleapis.com/auth/spreadsheets'],
-  });
-
+  const auth = getGoogleAuth(['https://www.googleapis.com/auth/spreadsheets']);
   return google.sheets({ version: 'v4', auth });
 }
 

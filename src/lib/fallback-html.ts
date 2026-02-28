@@ -1,4 +1,5 @@
 import { escapeHtml } from '@/lib/sanitize';
+import { PROVIDER } from '@/lib/constants';
 import type { Contract } from '@/lib/supabase';
 
 export function buildFallbackHtml(data: Contract): string {
@@ -20,8 +21,8 @@ export function buildFallbackHtml(data: Contract): string {
             ${data.client_nip ? 'NIP: ' + escapeHtml(data.client_nip) : ''}
           </div>
           <div style="text-align:right;">
-            <strong>CT MEDIA GROUP sp. z o.o.</strong><br>
-            ul. Kościerska 8<br>89-600 Chojnice<br>NIP: 555 213 07 72
+            <strong>${escapeHtml(PROVIDER.short_name)}</strong><br>
+            ${escapeHtml(PROVIDER.address)}<br>${escapeHtml(PROVIDER.city)}<br>NIP: ${escapeHtml(PROVIDER.vat_id)}
           </div>
         </div>
         <h1 style="font-size:18px;font-weight:normal;margin-bottom:16px;">Umowa Najmu: ${eventName}</h1>
@@ -49,9 +50,9 @@ export function buildFallbackHtml(data: Contract): string {
         <p>NIP: ${escapeHtml(data.client_nip || 'Nie dotyczy')}</p>
       </div>
       <div style="margin: 30px 0;">
-        <p><strong>Zleceniobiorca:</strong> CT MEDIA GROUP sp. z o.o.</p>
-        <p>Adres: ul. Kościerska 8, 89-600 Chojnice</p>
-        <p>NIP: 555 213 07 72</p>
+        <p><strong>Zleceniobiorca:</strong> ${escapeHtml(PROVIDER.short_name)}</p>
+        <p>Adres: ${escapeHtml(PROVIDER.address)}, ${escapeHtml(PROVIDER.city)}</p>
+        <p>NIP: ${escapeHtml(PROVIDER.vat_id)}</p>
       </div>
       <div style="margin: 20px 0;">
         <p><strong>&sect; 1. Przedmiot umowy</strong></p>

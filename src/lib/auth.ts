@@ -1,5 +1,6 @@
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
+import { requireEnv } from './env';
 
 const COOKIE_NAME = 'session';
 const MAX_AGE = 24 * 60 * 60; // 24 hours
@@ -9,8 +10,8 @@ export type SessionData =
   | { role: 'sales'; id: string; name: string; phone: string };
 
 function getSecret(): string {
-  const secret = process.env.SESSION_SECRET;
-  if (!secret || secret.length < 32) {
+  const secret = requireEnv('SESSION_SECRET');
+  if (secret.length < 32) {
     throw new Error('SESSION_SECRET must be at least 32 characters');
   }
   return secret;
@@ -51,6 +52,15 @@ function timingSafeEqual(a: Uint8Array, b: Uint8Array): boolean {
   return result === 0;
 }
 
+/** Constant-time string comparison wrapper */
+export function timingSafeStringEqual(a: string, b: string): boolean {
+  const encoder = new TextEncoder();
+  const bufA = encoder.encode(a);
+  const bufB = encoder.encode(b);
+  if (bufA.length !== bufB.length) return false;
+  return timingSafeEqual(bufA, bufB);
+}
+
 export async function createSessionToken(data: SessionData): Promise<string> {
   const secret = getSecret();
   const timestamp = Math.floor(Date.now() / 1000);
@@ -59,7 +69,7 @@ export async function createSessionToken(data: SessionData): Promise<string> {
   if (data.role === 'admin') {
     payload = `admin:${timestamp}`;
   } else {
-    payload = `sales:${data.id}:${data.name}:${data.phone}:${timestamp}`;
+    payload = `sales:${data.id}:${btoa(data.name)}:${data.phone}:${timestamp}`;
   }
 
   const sig = await hmacSign(payload, secret);
@@ -96,7 +106,7 @@ export async function verifySessionToken(token: string): Promise<SessionData | n
     return {
       role: 'sales',
       id: parts[1],
-      name: parts[2],
+      name: atob(parts[2]),
       phone: parts[3],
     };
   }
@@ -167,7 +177,7 @@ export async function verifySessionFromValue(cookieValue: string): Promise<Sessi
 
     if (role === 'admin') return { role: 'admin' };
     if (role === 'sales' && parts.length >= 5) {
-      return { role: 'sales', id: parts[1], name: parts[2], phone: parts[3] };
+      return { role: 'sales', id: parts[1], name: atob(parts[2]), phone: parts[3] };
     }
     return null;
   } catch {
@@ -177,21 +187,26 @@ export async function verifySessionFromValue(cookieValue: string): Promise<Sessi
 
 // --- API route auth helpers ---
 
-const UNAUTHORIZED = NextResponse.json({ error: 'Brak autoryzacji' }, { status: 401 });
-const FORBIDDEN = NextResponse.json({ error: 'Brak uprawnień' }, { status: 403 });
+function unauthorized() {
+  return NextResponse.json({ error: 'Brak autoryzacji' }, { status: 401 });
+}
+
+function forbidden() {
+  return NextResponse.json({ error: 'Brak uprawnień' }, { status: 403 });
+}
 
 /** Require any authenticated session. Returns session or 401 response. */
 export async function requireAuth(): Promise<SessionData | NextResponse> {
   const session = await getSession();
-  if (!session) return UNAUTHORIZED;
+  if (!session) return unauthorized();
   return session;
 }
 
 /** Require admin role. Returns session or 401/403 response. */
 export async function requireAdmin(): Promise<(SessionData & { role: 'admin' }) | NextResponse> {
   const session = await getSession();
-  if (!session) return UNAUTHORIZED;
-  if (session.role !== 'admin') return FORBIDDEN;
+  if (!session) return unauthorized();
+  if (session.role !== 'admin') return forbidden();
   return session as SessionData & { role: 'admin' };
 }
 

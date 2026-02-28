@@ -29,11 +29,7 @@ export async function middleware(request: NextRequest) {
     return redirectToLogin(request);
   }
 
-  const response = NextResponse.next();
-  response.headers.set('X-Content-Type-Options', 'nosniff');
-  response.headers.set('X-Frame-Options', 'SAMEORIGIN');
-  response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
-  return response;
+  return NextResponse.next();
 }
 
 function redirectToLogin(request: NextRequest): NextResponse {

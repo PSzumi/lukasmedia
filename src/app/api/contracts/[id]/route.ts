@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabase } from '@/lib/supabase';
 import { generateContractHtml, saveContractHtml } from '@/lib/contract-generator';
-import { isValidUUID, validateDate, validateAmount, validateTime, validateItems } from '@/lib/validation';
+import { isValidUUID } from '@/lib/validation';
 import { requireAuth, isAuthError } from '@/lib/auth';
+import { patchContractSchema, formatZodError } from '@/lib/schemas';
+import { t } from '@/lib/i18n';
 
 // GET: Get contract by ID or token
 export async function GET(
@@ -21,7 +23,7 @@ export async function GET(
         return NextResponse.json(result);
       }
     }
-    return NextResponse.json({ error: 'Nie znaleziono umowy' }, { status: 404 });
+    return NextResponse.json({ error: t['error.contracts.notFound'] }, { status: 404 });
   }
 
   const result = await maybeIncludeHtml(request, data);
@@ -46,75 +48,41 @@ export async function PATCH(
   request: NextRequest,
   { params }: { params: { id: string } }
 ) {
-  const authP = await requireAuth();
-  if (isAuthError(authP)) return authP;
+  const auth = await requireAuth();
+  if (isAuthError(auth)) return auth;
 
   try {
     const { id } = params;
     const body = await request.json();
 
-    // Validate individual fields if present
-    if (body.amount !== undefined && !validateAmount(body.amount)) {
-      return NextResponse.json({ error: 'Kwota musi być liczbą dodatnią' }, { status: 400 });
-    }
-    if (body.date_start !== undefined && !validateDate(body.date_start)) {
-      return NextResponse.json({ error: 'Nieprawidłowy format daty rozpoczęcia' }, { status: 400 });
-    }
-    if (body.date_end !== undefined && !validateDate(body.date_end)) {
-      return NextResponse.json({ error: 'Nieprawidłowy format daty zakończenia' }, { status: 400 });
-    }
-    if (body.time_start !== undefined && body.time_start !== null && !validateTime(body.time_start)) {
-      return NextResponse.json({ error: 'Nieprawidłowy format godziny rozpoczęcia (oczekiwany GG:MM)' }, { status: 400 });
-    }
-    if (body.time_end !== undefined && body.time_end !== null && !validateTime(body.time_end)) {
-      return NextResponse.json({ error: 'Nieprawidłowy format godziny zakończenia (oczekiwany GG:MM)' }, { status: 400 });
-    }
-    if (body.items !== undefined && !validateItems(body.items)) {
-      return NextResponse.json({ error: 'Nieprawidłowy format pozycji' }, { status: 400 });
+    // Validate with Zod schema (strict mode rejects unknown fields)
+    const parsed = patchContractSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json({ error: formatZodError(parsed.error) }, { status: 400 });
     }
 
-    // Validate status transitions if status is being changed
-    if (body.status !== undefined) {
-      const validTransitions: Record<string, string[]> = {
-        draft: ['cancelled'],
-        sent: ['cancelled'],
-      };
-      // Fetch current status
-      const { data: current } = await supabase
-        .from('contracts')
-        .select('status')
-        .or(`token.eq.${id},id.eq.${id}`)
-        .single();
-      if (current) {
-        const allowed = validTransitions[current.status];
-        if (!allowed || !allowed.includes(body.status)) {
-          return NextResponse.json({ error: `Nie można zmienić statusu z "${current.status}" na "${body.status}"` }, { status: 400 });
-        }
-      }
-    }
-
-    const allowedFields = [
-      'client_name', 'client_address', 'client_nip', 'client_phone',
-      'product', 'event_name', 'amount', 'date_start', 'date_end',
-      'time_start', 'time_end', 'delivery_address', 'client_designation',
-      'offer_valid_until', 'items',
-      'equipment_value', 'equipment_weight',
-      'net_rental', 'net_sales', 'service_fees', 'net_total', 'tax_total', 'gross_total',
-      'status',
-    ];
-
+    const validated = parsed.data;
     const updates: Record<string, unknown> = { updated_at: new Date().toISOString() };
-    for (const field of allowedFields) {
-      if (body[field] !== undefined) {
-        updates[field] = body[field];
+    for (const [key, value] of Object.entries(validated)) {
+      if (value !== undefined) {
+        updates[key] = value;
       }
+    }
+
+    // Sync product with event_name for backwards compat
+    if (validated.event_name !== undefined && validated.product === undefined) {
+      updates.product = validated.event_name;
+    }
+    // Auto-recalculate amount when items change
+    if (validated.items !== undefined && validated.amount === undefined) {
+      updates.amount = validated.items.reduce((sum, i) => sum + i.total, 0);
     }
 
     // Find contract (by token or id)
-    let existing;
+    let existing: { id: string; status: string; salesperson_id: string | null } | null = null;
     const { data: byToken } = await supabase
       .from('contracts')
-      .select('id')
+      .select('id, status, salesperson_id')
       .eq('token', id)
       .single();
 
@@ -123,14 +91,31 @@ export async function PATCH(
     } else if (isValidUUID(id)) {
       const { data: byId } = await supabase
         .from('contracts')
-        .select('id')
+        .select('id, status, salesperson_id')
         .eq('id', id)
         .single();
       existing = byId;
     }
 
     if (!existing) {
-      return NextResponse.json({ error: 'Nie znaleziono umowy' }, { status: 404 });
+      return NextResponse.json({ error: t['error.contracts.notFound'] }, { status: 404 });
+    }
+
+    // Sales users can only modify their own contracts
+    if (auth.role === 'sales' && existing.salesperson_id !== auth.id) {
+      return NextResponse.json({ error: t['error.contracts.editDenied'] }, { status: 403 });
+    }
+
+    // Validate status transitions if status is being changed
+    if (body.status !== undefined) {
+      const validTransitions: Record<string, string[]> = {
+        draft: ['cancelled'],
+        sent: ['cancelled'],
+      };
+      const allowed = validTransitions[existing.status];
+      if (!allowed || !allowed.includes(body.status)) {
+        return NextResponse.json({ error: `Nie można zmienić statusu z "${existing.status}" na "${body.status}"` }, { status: 400 });
+      }
     }
 
     const { data, error } = await supabase
@@ -142,16 +127,7 @@ export async function PATCH(
 
     if (error) {
       console.error('Contract update error:', error);
-      return NextResponse.json({ error: 'Nie udało się zaktualizować umowy' }, { status: 500 });
-    }
-
-    // Sync product with event_name for backwards compat
-    if (body.event_name !== undefined && body.product === undefined) {
-      updates.product = body.event_name;
-    }
-    // Auto-recalculate amount when items change
-    if (body.items !== undefined && body.amount === undefined) {
-      updates.amount = body.items.reduce((sum: number, i: { total: number }) => sum + i.total, 0);
+      return NextResponse.json({ error: t['error.contracts.updateFailed'] }, { status: 500 });
     }
 
     // Regenerate contract HTML if content fields changed
@@ -162,7 +138,7 @@ export async function PATCH(
       'net_rental', 'net_sales', 'service_fees', 'net_total', 'tax_total', 'gross_total',
       'equipment_value', 'equipment_weight',
     ];
-    if (contentFields.some(f => body[f] !== undefined)) {
+    if (contentFields.some(f => (validated as Record<string, unknown>)[f] !== undefined)) {
       try {
         const html = await generateContractHtml(data);
         await saveContractHtml(data.id, html);
@@ -174,7 +150,7 @@ export async function PATCH(
     return NextResponse.json(data);
   } catch (error) {
     console.error('Błąd aktualizacji umowy:', error);
-    return NextResponse.json({ error: 'Wewnętrzny błąd serwera' }, { status: 500 });
+    return NextResponse.json({ error: t['error.internal'] }, { status: 500 });
   }
 }
 
@@ -183,15 +159,15 @@ export async function DELETE(
   request: NextRequest,
   { params }: { params: { id: string } }
 ) {
-  const authD = await requireAuth();
-  if (isAuthError(authD)) return authD;
+  const auth = await requireAuth();
+  if (isAuthError(auth)) return auth;
 
   const { id } = params;
 
-  let existing;
+  let existing: { id: string; status: string; salesperson_id: string | null } | null = null;
   const { data: byToken } = await supabase
     .from('contracts')
-    .select('id')
+    .select('id, status, salesperson_id')
     .eq('token', id)
     .single();
 
@@ -200,14 +176,24 @@ export async function DELETE(
   } else if (isValidUUID(id)) {
     const { data: byId } = await supabase
       .from('contracts')
-      .select('id')
+      .select('id, status, salesperson_id')
       .eq('id', id)
       .single();
     existing = byId;
   }
 
   if (!existing) {
-    return NextResponse.json({ error: 'Nie znaleziono umowy' }, { status: 404 });
+    return NextResponse.json({ error: t['error.contracts.notFound'] }, { status: 404 });
+  }
+
+  // Sales users can only cancel their own contracts
+  if (auth.role === 'sales' && existing.salesperson_id !== auth.id) {
+    return NextResponse.json({ error: t['error.contracts.cancelDenied'] }, { status: 403 });
+  }
+
+  // Cannot cancel a signed contract
+  if (existing.status === 'signed') {
+    return NextResponse.json({ error: t['error.contracts.cannotCancelSigned'] }, { status: 400 });
   }
 
   const { error } = await supabase
@@ -217,7 +203,7 @@ export async function DELETE(
 
   if (error) {
     console.error('Contract cancel error:', error);
-    return NextResponse.json({ error: 'Nie udało się anulować umowy' }, { status: 500 });
+    return NextResponse.json({ error: t['error.contracts.cancelFailed'] }, { status: 500 });
   }
 
   return NextResponse.json({ status: 'cancelled' });

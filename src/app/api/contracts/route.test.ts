@@ -3,10 +3,10 @@ import { NextRequest } from 'next/server';
 
 // Thenable chain mock - supports both chaining and await
 function createChainMock() {
-  let resolveValue: unknown = { data: null, error: null };
+  let resolveValue: unknown = { data: null, error: null, count: 0 };
 
   const chain: Record<string, ReturnType<typeof vi.fn>> = {};
-  const methods = ['select', 'insert', 'update', 'eq', 'order', 'limit', 'single'];
+  const methods = ['select', 'insert', 'update', 'eq', 'order', 'limit', 'single', 'range', 'gte', 'lte'];
 
   for (const method of methods) {
     chain[method] = vi.fn().mockImplementation(() => chain);
@@ -17,8 +17,8 @@ function createChainMock() {
     return Promise.resolve(resolveValue).then(resolve);
   });
 
-  const setResult = (data: unknown, error: unknown = null) => {
-    resolveValue = { data, error };
+  const setResult = (data: unknown, error: unknown = null, count?: number) => {
+    resolveValue = { data, error, count: count ?? (Array.isArray(data) ? data.length : 0) };
   };
 
   return { chain, setResult };
@@ -52,15 +52,18 @@ describe('GET /api/contracts', () => {
     vi.clearAllMocks();
   });
 
-  it('returns list of contracts', async () => {
+  it('returns list of contracts with pagination', async () => {
     const contracts = [{ id: 'c-1', client_name: 'Jan' }];
     setResult(contracts);
 
     const request = new NextRequest('http://localhost/api/contracts');
     const response = await GET(request);
     expect(response.status).toBe(200);
-    const data = await response.json();
-    expect(data).toEqual(contracts);
+    const body = await response.json();
+    expect(body.data).toEqual(contracts);
+    expect(body.total).toBe(1);
+    expect(body.page).toBe(1);
+    expect(body.limit).toBe(50);
   });
 
   it('filters by status', async () => {
@@ -87,6 +90,19 @@ describe('GET /api/contracts', () => {
     const request = new NextRequest('http://localhost/api/contracts');
     const response = await GET(request);
     expect(response.status).toBe(500);
+  });
+
+  it('forces salesperson_id filter for sales role', async () => {
+    const { requireAuth, isAuthError } = await import('@/lib/auth') as any;
+    requireAuth.mockResolvedValueOnce({ role: 'sales', id: 'sp-mine', name: 'Test', phone: '123' });
+    isAuthError.mockReturnValueOnce(false);
+    setResult([]);
+
+    const request = new NextRequest('http://localhost/api/contracts?salesperson_id=sp-other');
+    await GET(request);
+
+    // Should filter by the sales user's own id, not the query param
+    expect(chain.eq).toHaveBeenCalledWith('salesperson_id', 'sp-mine');
   });
 });
 

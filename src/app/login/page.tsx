@@ -2,6 +2,7 @@
 
 import { Suspense, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { t } from '@/lib/i18n';
 
 function LoginForm() {
   const router = useRouter();
@@ -33,14 +34,15 @@ function LoginForm() {
       const data = await res.json();
 
       if (!res.ok) {
-        setError(data.error || 'Błąd logowania');
+        setError(data.error || t['error.auth.loginFailed']);
         return;
       }
 
-      const redirect = from || data.redirect || '/';
+      const isSafeRedirect = (path: string) => path.startsWith('/') && !path.startsWith('//');
+      const redirect = (from && isSafeRedirect(from)) ? from : (data.redirect || '/');
       router.push(redirect);
     } catch {
-      setError('Błąd połączenia z serwerem');
+      setError(t['error.connection']);
     } finally {
       setLoading(false);
     }
@@ -63,7 +65,7 @@ function LoginForm() {
               : 'border-transparent text-gray-500 hover:text-gray-700'
           }`}
         >
-          Administrator
+          {t['role.admin']}
         </button>
         <button
           type="button"
@@ -74,7 +76,7 @@ function LoginForm() {
               : 'border-transparent text-gray-500 hover:text-gray-700'
           }`}
         >
-          Handlowiec
+          {t['role.sales']}
         </button>
       </div>
 
@@ -82,7 +84,7 @@ function LoginForm() {
         {tab === 'admin' ? (
           <div className="mb-4">
             <label htmlFor="password" className="block text-sm font-medium text-gray-700 mb-1">
-              Hasło
+              {t['label.password']}
             </label>
             <input
               id="password"
@@ -90,16 +92,17 @@ function LoginForm() {
               value={password}
               onChange={e => setPassword(e.target.value)}
               className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 "
-              placeholder="Wpisz hasło administratora"
+              placeholder={t['placeholder.adminPassword']}
               maxLength={100}
               required
               autoFocus
+              autoComplete="current-password"
             />
           </div>
         ) : (
           <div className="mb-4">
             <label htmlFor="phone" className="block text-sm font-medium text-gray-700 mb-1">
-              Numer telefonu
+              {t['label.phone']}
             </label>
             <input
               id="phone"
@@ -107,10 +110,11 @@ function LoginForm() {
               value={phone}
               onChange={e => setPhone(e.target.value)}
               className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 "
-              placeholder="np. 48500123456"
+              placeholder={t['placeholder.phoneExample']}
               maxLength={15}
               required
               autoFocus
+              autoComplete="tel"
             />
           </div>
         )}
@@ -126,7 +130,7 @@ function LoginForm() {
           disabled={loading}
           className="w-full py-2 px-4 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white font-medium rounded-md transition-colors"
         >
-          {loading ? 'Logowanie...' : 'Zaloguj się'}
+          {loading ? t['button.loggingIn'] : t['button.login']}
         </button>
       </form>
     </div>
@@ -137,7 +141,7 @@ export default function LoginPage() {
   return (
     <div className="min-h-screen flex items-center justify-center bg-gray-50">
       <div className="w-full max-w-md">
-        <Suspense fallback={<div className="text-center text-gray-500">Ładowanie...</div>}>
+        <Suspense fallback={<div className="text-center text-gray-500">{t['loading.generic']}</div>}>
           <LoginForm />
         </Suspense>
       </div>

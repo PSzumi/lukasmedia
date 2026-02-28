@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { supabase } from '@/lib/supabase';
 import { createContract, ContractValidationError } from '@/lib/create-contract';
 import { requireAuth, isAuthError } from '@/lib/auth';
+import { t } from '@/lib/i18n';
 
 // GET: List contracts
 export async function GET(request: NextRequest) {
@@ -13,30 +14,42 @@ export async function GET(request: NextRequest) {
   const date_from = searchParams.get('date_from');
   const date_to = searchParams.get('date_to');
 
+  const page = Math.max(1, parseInt(searchParams.get('page') || '1'));
+  const limit = Math.min(100, Math.max(1, parseInt(searchParams.get('limit') || '50')));
+  const from = (page - 1) * limit;
+  const to = from + limit - 1;
+
   let query = supabase
     .from('contracts')
-    .select('*, salespeople(name)')
-    .order('created_at', { ascending: false });
+    .select('*, salespeople(name)', { count: 'exact' })
+    .order('created_at', { ascending: false })
+    .range(from, to);
 
   if (status) query = query.eq('status', status);
-  if (salesperson_id) query = query.eq('salesperson_id', salesperson_id);
+
+  // Sales users can only see their own contracts
+  if (!isAuthError(auth) && auth.role === 'sales') {
+    query = query.eq('salesperson_id', auth.id);
+  } else if (salesperson_id) {
+    query = query.eq('salesperson_id', salesperson_id);
+  }
   if (date_from) query = query.gte('created_at', date_from);
   if (date_to) query = query.lte('created_at', date_to + 'T23:59:59');
 
-  const { data, error } = await query;
+  const { data, error, count } = await query;
 
   if (error) {
     console.error('Contracts list error:', error);
-    return NextResponse.json({ error: 'Nie udało się pobrać umów' }, { status: 500 });
+    return NextResponse.json({ error: t['error.contracts.fetchFailed'] }, { status: 500 });
   }
 
-  return NextResponse.json(data);
+  return NextResponse.json({ data, total: count ?? 0, page, limit });
 }
 
 // POST: Create contract
 export async function POST(request: NextRequest) {
-  const authP = await requireAuth();
-  if (isAuthError(authP)) return authP;
+  const auth = await requireAuth();
+  if (isAuthError(auth)) return auth;
 
   try {
     const body = await request.json();
@@ -55,6 +68,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 400 });
     }
     console.error('Błąd tworzenia umowy:', error);
-    return NextResponse.json({ error: 'Wewnętrzny błąd serwera' }, { status: 500 });
+    return NextResponse.json({ error: t['error.internal'] }, { status: 500 });
   }
 }

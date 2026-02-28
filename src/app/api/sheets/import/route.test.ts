@@ -61,9 +61,9 @@ vi.mock('@/lib/auth', () => ({
   isAuthError: vi.fn().mockReturnValue(false),
 }));
 
-const { GET } = await import('./route');
+const { POST } = await import('./route');
 
-describe('GET /api/sheets/import', () => {
+describe('POST /api/sheets/import', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     singleResults.length = 0;
@@ -75,7 +75,7 @@ describe('GET /api/sheets/import', () => {
   it('zwraca pusty wynik gdy brak wierszy', async () => {
     mockReadInputRows.mockResolvedValueOnce([]);
 
-    const response = await GET();
+    const response = await POST();
     expect(response.status).toBe(200);
     const data = await response.json();
     expect(data.przetworzono).toBe(0);
@@ -103,7 +103,7 @@ describe('GET /api/sheets/import', () => {
       id: 'c-1', token: 'tok-1', client_name: 'Jan Kowalski',
     });
 
-    const response = await GET();
+    const response = await POST();
     expect(response.status).toBe(200);
 
     const data = await response.json();
@@ -135,7 +135,7 @@ describe('GET /api/sheets/import', () => {
       status: 'draft',
     }]);
 
-    const response = await GET();
+    const response = await POST();
     const data = await response.json();
     expect(data.przetworzono).toBe(0);
     expect(mockCreateContract).not.toHaveBeenCalled();
@@ -154,7 +154,7 @@ describe('GET /api/sheets/import', () => {
       status: null,
     }]);
 
-    const response = await GET();
+    const response = await POST();
     const data = await response.json();
     expect(data.bledy).toBe(1);
 
@@ -185,7 +185,7 @@ describe('GET /api/sheets/import', () => {
     // Second single() call: salesperson phone lookup
     singleResults.push({ data: { phone: '48999888777' }, error: null });
 
-    await GET();
+    await POST();
 
     expect(mockCreateContract).toHaveBeenCalledWith(expect.objectContaining({
       salesperson_id: 'sp-1',
@@ -214,7 +214,7 @@ describe('GET /api/sheets/import', () => {
 
     mockCreateContract.mockRejectedValueOnce(new ContractValidationError('Nieprawidłowy format daty'));
 
-    const response = await GET();
+    const response = await POST();
     const data = await response.json();
     expect(data.bledy).toBe(1);
 

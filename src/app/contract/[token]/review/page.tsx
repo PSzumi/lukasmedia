@@ -5,6 +5,7 @@ import { useParams } from 'next/navigation';
 import ContractViewer from '@/components/ContractViewer';
 import ContractEditor from '@/components/ContractEditor';
 import { buildFallbackHtml } from '@/lib/fallback-html';
+import { t } from '@/lib/i18n';
 import type { Contract } from '@/lib/supabase';
 
 export default function ContractReviewPage() {
@@ -17,9 +18,9 @@ export default function ContractReviewPage() {
   const [error, setError] = useState('');
   const [signLink, setSignLink] = useState('');
 
-  const loadContract = useCallback(async () => {
+  const loadContract = useCallback(async (signal?: AbortSignal) => {
     try {
-      const res = await fetch(`/api/contracts/${token}?include=html`);
+      const res = await fetch(`/api/contracts/${token}?include=html`, { signal });
       if (!res.ok) throw new Error('Contract not found');
       const data = await res.json();
       setContract(data);
@@ -30,15 +31,17 @@ export default function ContractReviewPage() {
       } else {
         setHtmlContent(buildFallbackHtml(data));
       }
-    } catch {
-      setError('Nie znaleziono umowy');
+    } catch (e) {
+      if ((e as Error).name !== 'AbortError') setError(t['error.contracts.notFound']);
     } finally {
       setLoading(false);
     }
   }, [token]);
 
   useEffect(() => {
-    loadContract();
+    const controller = new AbortController();
+    loadContract(controller.signal);
+    return () => controller.abort();
   }, [loadContract]);
 
   const handleSave = async (updates: Partial<Contract>) => {
@@ -74,7 +77,7 @@ export default function ContractReviewPage() {
 
     if (!res.ok) {
       const err = await res.json();
-      alert(`Blad: ${err.error}`);
+      alert(err.error);
       return;
     }
 
@@ -83,19 +86,26 @@ export default function ContractReviewPage() {
   };
 
   const handleReject = async () => {
-    if (!confirm('Czy na pewno chcesz odrzucic te umowe?')) return;
-
-    await fetch(`/api/contracts/${token}`, {
-      method: 'DELETE',
-    });
-
-    setError('Umowa zostala odrzucona');
+    if (!confirm(t['confirm.rejectContract'])) return;
+    try {
+      const res = await fetch(`/api/contracts/${token}`, {
+        method: 'DELETE',
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        alert(err.error);
+        return;
+      }
+      setError(t['message.contractRejected']);
+    } catch {
+      alert(t['error.connection']);
+    }
   };
 
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <div className="text-gray-500">Ladowanie umowy...</div>
+        <div className="text-gray-500">{t['loading.contract']}</div>
       </div>
     );
   }
@@ -106,7 +116,7 @@ export default function ContractReviewPage() {
         <div className="text-center">
           <p className="text-red-600 text-lg">{error}</p>
           <a href="/" className="text-blue-600 hover:underline mt-4 inline-block">
-            Powrot na strone glowna
+            {t['button.backToHome']}
           </a>
         </div>
       </div>
@@ -118,9 +128,9 @@ export default function ContractReviewPage() {
       <div className="min-h-screen flex items-center justify-center bg-gray-50">
         <div className="bg-white shadow-lg rounded-lg p-8 max-w-md text-center">
           <div className="text-4xl mb-4">&#10004;</div>
-          <h2 className="text-xl font-semibold mb-4">Umowa zatwierdzona!</h2>
+          <h2 className="text-xl font-semibold mb-4">{t['message.contractApproved']}</h2>
           <p className="text-gray-600 mb-4">
-            Link do podpisu dla klienta:
+            {t['message.signLinkLabel']}
           </p>
           <div className="bg-gray-100 p-3 rounded-md break-all text-sm mb-4">
             {signLink}
@@ -129,7 +139,7 @@ export default function ContractReviewPage() {
             onClick={() => navigator.clipboard.writeText(signLink)}
             className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-md hover:bg-blue-700"
           >
-            Skopiuj link
+            {t['button.copyLink']}
           </button>
         </div>
       </div>
@@ -142,7 +152,7 @@ export default function ContractReviewPage() {
     <main className="min-h-screen bg-gray-50 py-8">
       <div className="max-w-7xl mx-auto px-4">
         <div className="mb-6">
-          <h1 className="text-2xl font-bold text-gray-900">Podglad umowy</h1>
+          <h1 className="text-2xl font-bold text-gray-900">{t['page.contractReview']}</h1>
           <p className="text-gray-500">
             Status: <span className="font-medium">{contract.status}</span>
           </p>

@@ -6,19 +6,23 @@ export function isValidUUID(value: string): boolean {
 
 export function validateDate(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const date = new Date(value + 'T00:00:00');
+  const date = new Date(value + 'T00:00:00Z');
   return !isNaN(date.getTime()) && date.toISOString().startsWith(value);
 }
 
 export function validateAmount(value: unknown): boolean {
   const num = typeof value === 'string' ? parseFloat(value) : value;
-  return typeof num === 'number' && !isNaN(num) && num > 0;
+  return typeof num === 'number' && Number.isFinite(num) && num > 0;
 }
 
 export function validateTime(value: string): boolean {
   if (!/^\d{2}:\d{2}$/.test(value)) return false;
   const [h, m] = value.split(':').map(Number);
   return h >= 0 && h <= 23 && m >= 0 && m <= 59;
+}
+
+export function validateStringLength(value: unknown, maxLength: number): boolean {
+  return typeof value !== 'string' || value.length <= maxLength;
 }
 
 export function validateItems(items: unknown): boolean {

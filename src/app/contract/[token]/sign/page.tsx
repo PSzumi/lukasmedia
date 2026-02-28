@@ -6,6 +6,7 @@ import ScrollTracker from '@/components/ScrollTracker';
 import ConsentCheckbox from '@/components/ConsentCheckbox';
 import SignaturePad from '@/components/SignaturePad';
 import { buildFallbackHtml } from '@/lib/fallback-html';
+import { t } from '@/lib/i18n';
 import type { Contract } from '@/lib/supabase';
 
 type Step = 'loading' | 'read' | 'consent' | 'sign' | 'done' | 'error';
@@ -49,9 +50,9 @@ export default function ContractSignPage() {
   const [signatureEmpty, setSignatureEmpty] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
-  const loadContract = useCallback(async () => {
+  const loadContract = useCallback(async (signal?: AbortSignal) => {
     try {
-      const res = await fetch(`/api/contracts/${token}?include=html`);
+      const res = await fetch(`/api/contracts/${token}?include=html`, { signal });
       if (!res.ok) throw new Error('Contract not found');
       const data = await res.json();
 
@@ -62,7 +63,7 @@ export default function ContractSignPage() {
       }
 
       if (data.status !== 'sent') {
-        setErrorMsg('Ta umowa nie jest gotowa do podpisu.');
+        setErrorMsg(t['error.contracts.notReadyToSign']);
         setStep('error');
         return;
       }
@@ -76,14 +77,18 @@ export default function ContractSignPage() {
         setHtmlContent(buildFallbackHtml(data));
       }
       setStep('read');
-    } catch {
-      setErrorMsg('Nie znaleziono umowy');
-      setStep('error');
+    } catch (e) {
+      if ((e as Error).name !== 'AbortError') {
+        setErrorMsg(t['error.contracts.notFound']);
+        setStep('error');
+      }
     }
   }, [token]);
 
   useEffect(() => {
-    loadContract();
+    const controller = new AbortController();
+    loadContract(controller.signal);
+    return () => controller.abort();
   }, [loadContract]);
 
   const handleScrollComplete = useCallback(() => {
@@ -107,13 +112,13 @@ export default function ContractSignPage() {
 
       if (!res.ok) {
         const err = await res.json();
-        alert(`Blad: ${err.error}`);
+        alert(err.error);
         return;
       }
 
       setStep('done');
     } catch {
-      alert('Wystapil blad podczas podpisywania. Sprobuj ponownie.');
+      alert(t['error.signingFailed']);
     } finally {
       setSubmitting(false);
     }
@@ -122,7 +127,7 @@ export default function ContractSignPage() {
   if (step === 'loading') {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <div className="text-gray-500">Ladowanie umowy...</div>
+        <div className="text-gray-500">{t['loading.contract']}</div>
       </div>
     );
   }
@@ -142,9 +147,9 @@ export default function ContractSignPage() {
       <div className="min-h-screen flex items-center justify-center bg-gray-50">
         <div className="bg-white shadow-lg rounded-lg p-8 max-w-md text-center">
           <div className="text-5xl mb-4">&#10004;</div>
-          <h2 className="text-2xl font-semibold mb-4">Umowa podpisana!</h2>
+          <h2 className="text-2xl font-semibold mb-4">{t['message.contractSigned']}</h2>
           <p className="text-gray-600">
-            Dziekujemy za podpisanie umowy. Kopia zostanie wyslana na podany adres.
+            {t['message.signingConfirmation']}
           </p>
         </div>
       </div>
@@ -156,7 +161,7 @@ export default function ContractSignPage() {
       <div className="max-w-3xl mx-auto py-8 px-4">
         {/* Header */}
         <div className="text-center mb-6">
-          <h1 className="text-2xl font-bold text-gray-900">Podpisywanie umowy</h1>
+          <h1 className="text-2xl font-bold text-gray-900">{t['page.contractSigning']}</h1>
           <p className="text-gray-500 mt-1">
             {contract?.client_name} &mdash; {contract?.event_name || contract?.product}
           </p>
@@ -182,7 +187,7 @@ export default function ContractSignPage() {
                     : 'bg-gray-300 text-gray-500 cursor-not-allowed'
                 }`}
               >
-                {scrollCompleted ? 'Dalej' : 'Przewin do konca dokumentu'}
+                {scrollCompleted ? t['button.next'] : t['button.scrollToEnd']}
               </button>
             </div>
           </div>
@@ -191,17 +196,17 @@ export default function ContractSignPage() {
         {/* Step 2: Consent */}
         {step === 'consent' && (
           <div className="bg-white shadow-lg rounded-lg p-8">
-            <h2 className="text-lg font-semibold mb-6">Zgody</h2>
+            <h2 className="text-lg font-semibold mb-6">{t['section.consent']}</h2>
 
             <div className="space-y-4 mb-8">
               <ConsentCheckbox
-                label="Akceptuje warunki umowy przedstawionej powyzej"
+                label={t['consent.terms']}
                 checked={consentTerms}
                 onChange={setConsentTerms}
                 required
               />
               <ConsentCheckbox
-                label="Potwierdzam poprawnosc moich danych osobowych zawartych w umowie"
+                label={t['consent.data']}
                 checked={consentData}
                 onChange={setConsentData}
                 required
@@ -213,7 +218,7 @@ export default function ContractSignPage() {
                 onClick={() => setStep('read')}
                 className="px-6 py-3 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50"
               >
-                Wstecz
+                {t['button.back']}
               </button>
               <button
                 onClick={() => setStep('sign')}
@@ -224,7 +229,7 @@ export default function ContractSignPage() {
                     : 'bg-gray-300 text-gray-500 cursor-not-allowed'
                 }`}
               >
-                Przejdz do podpisu
+                {t['button.goToSignature']}
               </button>
             </div>
           </div>
@@ -233,14 +238,14 @@ export default function ContractSignPage() {
         {/* Step 3: Signature */}
         {step === 'sign' && (
           <div className="bg-white shadow-lg rounded-lg p-8">
-            <h2 className="text-lg font-semibold mb-2">Podpis</h2>
+            <h2 className="text-lg font-semibold mb-2">{t['section.signature']}</h2>
             <p className="text-gray-500 text-sm mb-6">
-              Narysuj swoj podpis w polu ponizej
+              {t['sign.drawInstructions']}
             </p>
 
             {submitting && (
               <div className="text-center py-8 text-gray-500">
-                Zapisywanie podpisu...
+                {t['loading.savingSignature']}
               </div>
             )}
 
@@ -252,7 +257,7 @@ export default function ContractSignPage() {
                 />
                 {signatureEmpty && (
                   <p className="text-sm text-amber-600 mt-2 text-center">
-                    Narysuj podpis przed zatwierdzeniem
+                    {t['sign.drawBeforeSubmit']}
                   </p>
                 )}
                 <div className="mt-4">
@@ -260,7 +265,7 @@ export default function ContractSignPage() {
                     onClick={() => setStep('consent')}
                     className="px-4 py-2 text-sm text-gray-600 hover:text-gray-800"
                   >
-                    &larr; Wstecz
+                    &larr; {t['button.back']}
                   </button>
                 </div>
               </>

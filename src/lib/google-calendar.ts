@@ -1,6 +1,8 @@
 import { google } from 'googleapis';
+import { getGoogleAuth } from './google-auth';
+import { requireEnv } from './env';
 
-const CALENDAR_ID = process.env.GOOGLE_CALENDAR_ID || '';
+const CALENDAR_ID = requireEnv('GOOGLE_CALENDAR_ID');
 
 /** Retry with exponential backoff for transient Google API failures */
 async function withRetry<T>(fn: () => Promise<T>, retries = 2): Promise<T> {
@@ -19,18 +21,7 @@ async function withRetry<T>(fn: () => Promise<T>, retries = 2): Promise<T> {
 }
 
 function getCalendarClient() {
-  let serviceAccountKey: Record<string, unknown>;
-  try {
-    serviceAccountKey = JSON.parse(process.env.GOOGLE_SERVICE_ACCOUNT_KEY || '{}');
-  } catch {
-    throw new Error('Invalid GOOGLE_SERVICE_ACCOUNT_KEY JSON');
-  }
-
-  const auth = new google.auth.GoogleAuth({
-    credentials: serviceAccountKey,
-    scopes: ['https://www.googleapis.com/auth/calendar'],
-  });
-
+  const auth = getGoogleAuth(['https://www.googleapis.com/auth/calendar']);
   return google.calendar({ version: 'v3', auth });
 }
 

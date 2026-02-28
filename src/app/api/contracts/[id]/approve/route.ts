@@ -5,6 +5,7 @@ import { sendWhatsAppMessage } from '@/lib/whatsapp';
 import { updateContractRow } from '@/lib/google-sheets';
 import { requireAuth, isAuthError } from '@/lib/auth';
 import { APP_URL } from '@/lib/config';
+import { t } from '@/lib/i18n';
 
 // POST: Approve contract (draft → sent) and generate client signing link
 export async function POST(
@@ -18,7 +19,7 @@ export async function POST(
     const { id } = params;
 
     if (!isValidUUID(id)) {
-      return NextResponse.json({ error: 'Nieprawidłowy format ID umowy' }, { status: 400 });
+      return NextResponse.json({ error: t['error.contracts.invalidId'] }, { status: 400 });
     }
 
     // Find contract
@@ -29,7 +30,7 @@ export async function POST(
       .single();
 
     if (findError || !contract) {
-      return NextResponse.json({ error: 'Nie znaleziono umowy' }, { status: 404 });
+      return NextResponse.json({ error: t['error.contracts.notFound'] }, { status: 404 });
     }
 
     if (contract.status !== 'draft') {
@@ -53,16 +54,17 @@ export async function POST(
 
     if (updateError) {
       console.error('Contract approve error:', updateError);
-      return NextResponse.json({ error: 'Nie udało się zatwierdzić umowy' }, { status: 500 });
+      return NextResponse.json({ error: t['error.contracts.approveFailed'] }, { status: 500 });
     }
     if (!updated) {
-      return NextResponse.json({ error: 'Umowa została już przetworzona przez innego użytkownika' }, { status: 409 });
+      return NextResponse.json({ error: t['error.contracts.alreadyProcessed'] }, { status: 409 });
     }
 
     const signLink = `${APP_URL}/contract/${contract.token}/sign`;
 
     // Notify salesperson via WhatsApp
-    const salespersonPhone = (contract as Record<string, unknown> & { salespeople?: { phone: string } }).salespeople?.phone;
+    const salesperson = contract.salespeople as { phone: string } | null;
+    const salespersonPhone = salesperson?.phone;
     if (salespersonPhone) {
       try {
         await sendWhatsAppMessage(
@@ -93,7 +95,7 @@ export async function POST(
     }
 
     // Update Google Sheets
-    updateContractRow(contract.id, { status: 'sent', signLink });
+    updateContractRow(contract.id, { status: 'sent', signLink }).catch((e: unknown) => console.error('Google Sheets update error:', e));
 
     return NextResponse.json({
       status: 'sent',
@@ -101,6 +103,6 @@ export async function POST(
     });
   } catch (error) {
     console.error('Błąd zatwierdzania umowy:', error);
-    return NextResponse.json({ error: 'Wewnętrzny błąd serwera' }, { status: 500 });
+    return NextResponse.json({ error: t['error.internal'] }, { status: 500 });
   }
 }

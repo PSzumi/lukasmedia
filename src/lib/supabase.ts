@@ -1,4 +1,5 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import { requireEnv } from './env';
 
 let _supabase: SupabaseClient | null = null;
 
@@ -7,8 +8,8 @@ export const supabase = new Proxy({} as SupabaseClient, {
   get(_target, prop) {
     if (!_supabase) {
       _supabase = createClient(
-        process.env.NEXT_PUBLIC_SUPABASE_URL!,
-        process.env.SUPABASE_SERVICE_ROLE_KEY!
+        requireEnv('NEXT_PUBLIC_SUPABASE_URL'),
+        requireEnv('SUPABASE_SERVICE_ROLE_KEY')
       );
     }
     return (_supabase as unknown as Record<string, unknown>)[prop as string];
@@ -18,8 +19,8 @@ export const supabase = new Proxy({} as SupabaseClient, {
 // Public client for client-side operations (limited access)
 export function createPublicClient() {
   return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+    requireEnv('NEXT_PUBLIC_SUPABASE_URL'),
+    requireEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY')
   );
 }
 

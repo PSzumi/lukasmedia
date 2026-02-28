@@ -34,7 +34,7 @@ export function parseReservationText(text: string): ParsedReservation | null {
   const time = `${hour.padStart(2, '0')}:${minute}`;
 
   // Validate date (catches invalid day-month combos like Feb 30)
-  const dateObj = new Date(date + 'T00:00:00');
+  const dateObj = new Date(date + 'T00:00:00Z');
   if (isNaN(dateObj.getTime()) || !dateObj.toISOString().startsWith(date)) return null;
 
   // Validate time

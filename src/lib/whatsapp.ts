@@ -1,5 +1,7 @@
-const WHATSAPP_TOKEN = process.env.WHATSAPP_TOKEN!;
-const WHATSAPP_PHONE_ID = process.env.WHATSAPP_PHONE_ID!;
+import { requireEnv } from './env';
+
+const WHATSAPP_TOKEN = requireEnv('WHATSAPP_TOKEN');
+const WHATSAPP_PHONE_ID = requireEnv('WHATSAPP_PHONE_ID');
 const GRAPH_API_URL = `https://graph.facebook.com/v18.0/${WHATSAPP_PHONE_ID}/messages`;
 
 interface WhatsAppMessage {

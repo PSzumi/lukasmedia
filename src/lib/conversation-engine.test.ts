@@ -33,7 +33,7 @@ vi.mock('./google-calendar', () => ({
 }));
 
 vi.mock('./google-sheets', () => ({
-  appendContractRow: vi.fn(),
+  appendContractRow: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock('uuid', () => ({
@@ -46,7 +46,7 @@ const { processMessage } = await import('./conversation-engine');
 const phone = '48123456789';
 
 // Helper: set up an existing conversation via single() result
-function mockConversation(state: string, context: Record<string, string> = {}, salesperson_id: string | null = 's-1') {
+function mockConversation(state: string, context: Record<string, string> = {}, salesperson_id: string | null = '00000000-0000-0000-0000-000000000001') {
   singleResults.push({
     data: { id: 'conv-1', phone, state, context, salesperson_id, type: null },
     error: null,

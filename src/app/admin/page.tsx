@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import StatsCard from '@/components/admin/StatsCard';
 import ContractsTable from '@/components/admin/ContractsTable';
 import ImportButton from '@/components/admin/ImportButton';
+import { t } from '@/lib/i18n';
 
 interface Stats {
   total: number;
@@ -25,11 +26,12 @@ export default function AdminDashboard() {
       try {
         const res = await fetch('/api/contracts', { signal: controller.signal });
         if (!res.ok) throw new Error('fetch failed');
-        const contracts = await res.json();
+        const body = await res.json();
+        const contracts = body.data ?? body;
 
         if (Array.isArray(contracts)) {
           setStats({
-            total: contracts.length,
+            total: body.total ?? contracts.length,
             draft: contracts.filter((c: { status: string }) => c.status === 'draft').length,
             sent: contracts.filter((c: { status: string }) => c.status === 'sent').length,
             signed: contracts.filter((c: { status: string }) => c.status === 'signed').length,
@@ -37,7 +39,7 @@ export default function AdminDashboard() {
           setRecentContracts(contracts.slice(0, 5));
         }
       } catch (e) {
-        if ((e as Error).name !== 'AbortError') setError('Nie udało się pobrać danych');
+        if ((e as Error).name !== 'AbortError') setError(t['error.fetchFailed']);
       } finally {
         setLoading(false);
       }
@@ -47,7 +49,7 @@ export default function AdminDashboard() {
   }, []);
 
   if (loading) {
-    return <p className="text-gray-500">Ładowanie danych...</p>;
+    return <p className="text-gray-500">{t['loading.data']}</p>;
   }
 
   if (error) {
@@ -57,20 +59,20 @@ export default function AdminDashboard() {
   return (
     <div>
       <div className="flex items-center justify-between mb-8">
-        <h1 className="text-2xl font-bold text-gray-900">Dashboard</h1>
+        <h1 className="text-2xl font-bold text-gray-900">{t['page.dashboard']}</h1>
         <ImportButton />
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-8">
-        <StatsCard label="Wszystkie umowy" value={stats.total} />
-        <StatsCard label="Szkice" value={stats.draft} />
-        <StatsCard label="Wysłane" value={stats.sent} />
-        <StatsCard label="Podpisane" value={stats.signed} />
+        <StatsCard label={t['stat.allContracts']} value={stats.total} />
+        <StatsCard label={t['stat.drafts']} value={stats.draft} />
+        <StatsCard label={t['stat.sent']} value={stats.sent} />
+        <StatsCard label={t['stat.signed']} value={stats.signed} />
       </div>
 
       <div className="bg-white rounded-lg shadow-sm border border-gray-200">
         <div className="p-4 border-b border-gray-200">
-          <h2 className="text-lg font-semibold text-gray-900">Ostatnie umowy</h2>
+          <h2 className="text-lg font-semibold text-gray-900">{t['section.recentContracts']}</h2>
         </div>
         <ContractsTable contracts={recentContracts} />
       </div>

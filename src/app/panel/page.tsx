@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import StatsCard from '@/components/admin/StatsCard';
 import ContractsTable from '@/components/admin/ContractsTable';
+import { t } from '@/lib/i18n';
 
 interface Stats {
   total: number;
@@ -23,16 +24,18 @@ export default function PanelDashboard() {
     async function load() {
       try {
         const sessionRes = await fetch('/api/auth/session', { signal: controller.signal });
+        if (!sessionRes.ok) return;
         const session = await sessionRes.json();
         if (session.role !== 'sales') return;
 
         const res = await fetch(`/api/contracts?salesperson_id=${session.id}`, { signal: controller.signal });
         if (!res.ok) throw new Error('fetch failed');
-        const contracts = await res.json();
+        const body = await res.json();
+        const contracts = body.data ?? body;
 
         if (Array.isArray(contracts)) {
           setStats({
-            total: contracts.length,
+            total: body.total ?? contracts.length,
             draft: contracts.filter((c: { status: string }) => c.status === 'draft').length,
             sent: contracts.filter((c: { status: string }) => c.status === 'sent').length,
             signed: contracts.filter((c: { status: string }) => c.status === 'signed').length,
@@ -40,7 +43,7 @@ export default function PanelDashboard() {
           setRecentContracts(contracts.slice(0, 5));
         }
       } catch (e) {
-        if ((e as Error).name !== 'AbortError') setError('Nie udało się pobrać danych');
+        if ((e as Error).name !== 'AbortError') setError(t['error.fetchFailed']);
       } finally {
         setLoading(false);
       }
@@ -50,7 +53,7 @@ export default function PanelDashboard() {
   }, []);
 
   if (loading) {
-    return <p className="text-gray-500">Ładowanie danych...</p>;
+    return <p className="text-gray-500">{t['loading.data']}</p>;
   }
 
   if (error) {
@@ -59,18 +62,18 @@ export default function PanelDashboard() {
 
   return (
     <div>
-      <h1 className="text-2xl font-bold text-gray-900 mb-8">Mój panel</h1>
+      <h1 className="text-2xl font-bold text-gray-900 mb-8">{t['page.myPanel']}</h1>
 
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-8">
-        <StatsCard label="Moje umowy" value={stats.total} />
-        <StatsCard label="Szkice" value={stats.draft} />
-        <StatsCard label="Wysłane" value={stats.sent} />
-        <StatsCard label="Podpisane" value={stats.signed} />
+        <StatsCard label={t['stat.myContracts']} value={stats.total} />
+        <StatsCard label={t['stat.drafts']} value={stats.draft} />
+        <StatsCard label={t['stat.sent']} value={stats.sent} />
+        <StatsCard label={t['stat.signed']} value={stats.signed} />
       </div>
 
       <div className="bg-white rounded-lg shadow-sm border border-gray-200">
         <div className="p-4 border-b border-gray-200">
-          <h2 className="text-lg font-semibold text-gray-900">Ostatnie umowy</h2>
+          <h2 className="text-lg font-semibold text-gray-900">{t['section.recentContracts']}</h2>
         </div>
         <ContractsTable contracts={recentContracts} showSalesperson={false} />
       </div>

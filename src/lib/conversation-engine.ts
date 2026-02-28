@@ -1,10 +1,16 @@
 import { supabase } from './supabase';
 import { sendWhatsAppMessage } from './whatsapp';
 import { parseReservationText } from './reservation-parser';
-import { createCalendarEvent } from './google-calendar';
+import { createCalendarEvent, deleteCalendarEvent, updateCalendarEvent } from './google-calendar';
 import { createContract } from './create-contract';
+import { calculateEndTime, getWarsawDate } from './constants';
 import { APP_URL } from './config';
 import type { Conversation } from './supabase';
+
+/** Escape SQL LIKE wildcards to prevent injection in ilike queries */
+function escapeLike(str: string): string {
+  return str.replace(/[%_\\]/g, '\\$&');
+}
 
 // State machine states for contract flow
 const CONTRACT_STATES = {
@@ -217,7 +223,7 @@ async function createContractFromConversation(context: Record<string, string>, s
   const contract = await createContract({
     client_name: context.client_name,
     event_name: context.event_name,
-    amount: parseFloat(context.amount),
+    amount: parseFloat(context.amount) || 0,
     date_start: context.date_start,
     date_end: context.date_end,
     time_start: timeStart,
@@ -269,12 +275,6 @@ async function createReservationFromParsed(
   return reservation.id;
 }
 
-function calculateEndTime(startTime: string): string {
-  const [hours, minutes] = startTime.split(':').map(Number);
-  const endHour = (hours + 1) % 24;
-  return `${endHour.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}`;
-}
-
 async function handleReservationCommands(phone: string, text: string, conversation: Conversation): Promise<boolean> {
   const lowerText = text.toLowerCase().trim();
 
@@ -284,7 +284,7 @@ async function handleReservationCommands(phone: string, text: string, conversati
     const { data: reservations } = await supabase
       .from('reservations')
       .select('*')
-      .ilike('client_name', `%${name}%`)
+      .ilike('client_name', `%${escapeLike(name)}%`)
       .eq('status', 'active')
       .order('date', { ascending: true });
 
@@ -314,7 +314,7 @@ async function handleReservationCommands(phone: string, text: string, conversati
     const { data: reservations } = await supabase
       .from('reservations')
       .select('*')
-      .ilike('client_name', `%${name}%`)
+      .ilike('client_name', `%${escapeLike(name)}%`)
       .eq('status', 'active')
       .order('date', { ascending: true });
 
@@ -345,7 +345,7 @@ async function handleReservationCommands(phone: string, text: string, conversati
     const { data: reservations } = await supabase
       .from('reservations')
       .select('*')
-      .ilike('client_name', `%${name}%`)
+      .ilike('client_name', `%${escapeLike(name)}%`)
       .eq('status', 'active')
       .order('date', { ascending: true });
 
@@ -359,8 +359,7 @@ async function handleReservationCommands(phone: string, text: string, conversati
 
     if (reservation.calendar_event_id) {
       try {
-        const { deleteCalendarEvent: deleteCal } = await import('./google-calendar');
-        await deleteCal(reservation.calendar_event_id);
+        await deleteCalendarEvent(reservation.calendar_event_id);
       } catch (e) {
         console.error('Failed to delete calendar event:', e);
       }
@@ -378,20 +377,20 @@ async function handleReservationCommands(phone: string, text: string, conversati
     let label: string;
 
     if (lowerText === 'dzis' || lowerText === 'dziś') {
-      startDate = now.toISOString().split('T')[0];
+      startDate = getWarsawDate(now);
       endDate = startDate;
       label = 'dzisiaj';
     } else if (lowerText === 'jutro') {
       const tomorrow = new Date(now);
       tomorrow.setDate(tomorrow.getDate() + 1);
-      startDate = tomorrow.toISOString().split('T')[0];
+      startDate = getWarsawDate(tomorrow);
       endDate = startDate;
       label = 'jutro';
     } else {
-      startDate = now.toISOString().split('T')[0];
+      startDate = getWarsawDate(now);
       const nextWeek = new Date(now);
       nextWeek.setDate(nextWeek.getDate() + 7);
-      endDate = nextWeek.toISOString().split('T')[0];
+      endDate = getWarsawDate(nextWeek);
       label = 'ten tydzien';
     }
 
@@ -430,15 +429,20 @@ export async function processMessage(phone: string, text: string): Promise<void>
 
   // Handle edit reservation state
   if (conversation.state === 'EDIT_RESERVATION') {
-    const match = text.match(/^(\d+)\s+zmien\s+na\s+(\d{1,2})\.(\d{1,2})\.?\s+(\d{1,2}):(\d{2})/i);
+    const match = text.match(/^(\d+)\s+zmien\s+na\s+(\d{1,2})\.(\d{1,2})\.?(\d{4})?\s+(\d{1,2}):(\d{2})/i);
     if (match) {
-      const [, numStr, day, month, hour, minute] = match;
+      const [, numStr, day, month, yearStr, hour, minute] = match;
       const num = parseInt(numStr);
-      const reservationIds = JSON.parse(conversation.context.edit_reservations || '[]');
+      let reservationIds: string[];
+      try {
+        reservationIds = JSON.parse(conversation.context.edit_reservations || '[]');
+      } catch {
+        reservationIds = [];
+      }
       const reservationId = reservationIds[num - 1];
 
       if (reservationId) {
-        const year = new Date().getFullYear();
+        const year = yearStr ? parseInt(yearStr) : new Date().getFullYear();
         const newDate = `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
         const newTime = `${hour.padStart(2, '0')}:${minute}`;
 
@@ -457,8 +461,7 @@ export async function processMessage(phone: string, text: string): Promise<void>
 
         if (reservation?.calendar_event_id) {
           try {
-            const { updateCalendarEvent: updateCal } = await import('./google-calendar');
-            await updateCal(reservation.calendar_event_id, {
+            await updateCalendarEvent(reservation.calendar_event_id, {
               startDate: newDate,
               endDate: newDate,
               startTime: newTime,

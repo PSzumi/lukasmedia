@@ -2,44 +2,57 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import ReservationsTable from '@/components/admin/ReservationsTable';
+import { t } from '@/lib/i18n';
 
 export default function PanelReservationsPage() {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [reservations, setReservations] = useState<any[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+  const LIMIT = 50;
 
-  const loadReservations = useCallback(async () => {
+  const loadReservations = useCallback(async (signal?: AbortSignal, loadPage = 1) => {
     setLoading(true);
     const params = new URLSearchParams();
     if (dateFrom) params.set('date_from', dateFrom);
     if (dateTo) params.set('date_to', dateTo);
+    params.set('page', String(loadPage));
+    params.set('limit', String(LIMIT));
 
     try {
-      const res = await fetch(`/api/reservations?${params}`);
+      const res = await fetch(`/api/reservations?${params}`, { signal });
       if (!res.ok) throw new Error('fetch failed');
-      const data = await res.json();
-      if (Array.isArray(data)) setReservations(data);
-    } catch {
-      setReservations([]);
+      const body = await res.json();
+      const items = body.data ?? body;
+      if (Array.isArray(items)) {
+        setReservations(prev => loadPage === 1 ? items : [...prev, ...items]);
+      }
+      setTotal(body.total ?? 0);
+      setPage(loadPage);
+    } catch (e) {
+      if ((e as Error).name !== 'AbortError') setReservations([]);
     } finally {
       setLoading(false);
     }
   }, [dateFrom, dateTo]);
 
   useEffect(() => {
-    loadReservations();
+    const controller = new AbortController();
+    loadReservations(controller.signal);
+    return () => controller.abort();
   }, [loadReservations]);
 
   return (
     <div>
-      <h1 className="text-2xl font-bold text-gray-900 mb-6">Moje rezerwacje</h1>
+      <h1 className="text-2xl font-bold text-gray-900 mb-6">{t['page.myReservations']}</h1>
 
       <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-4 mb-6">
         <div className="flex flex-wrap gap-4">
           <div>
-            <label className="block text-xs font-medium text-gray-500 mb-1">Data od</label>
+            <label className="block text-xs font-medium text-gray-500 mb-1">{t['label.dateFrom']}</label>
             <input
               type="date"
               value={dateFrom}
@@ -48,7 +61,7 @@ export default function PanelReservationsPage() {
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-gray-500 mb-1">Data do</label>
+            <label className="block text-xs font-medium text-gray-500 mb-1">{t['label.dateTo']}</label>
             <input
               type="date"
               value={dateTo}
@@ -60,10 +73,23 @@ export default function PanelReservationsPage() {
       </div>
 
       <div className="bg-white rounded-lg shadow-sm border border-gray-200">
-        {loading ? (
-          <div className="p-8 text-center text-gray-500">Ładowanie...</div>
+        {loading && reservations.length === 0 ? (
+          <div className="p-8 text-center text-gray-500">{t['loading.generic']}</div>
         ) : (
-          <ReservationsTable reservations={reservations} />
+          <>
+            <ReservationsTable reservations={reservations} />
+            {reservations.length < total && (
+              <div className="p-4 text-center border-t border-gray-200">
+                <button
+                  onClick={() => loadReservations(undefined, page + 1)}
+                  disabled={loading}
+                  className="px-6 py-2 text-sm font-medium text-blue-600 hover:text-blue-800 disabled:opacity-50"
+                >
+                  {loading ? t['loading.generic'] : `${t['action.loadMore']} (${reservations.length}/${total})`}
+                </button>
+              </div>
+            )}
+          </>
         )}
       </div>
     </div>

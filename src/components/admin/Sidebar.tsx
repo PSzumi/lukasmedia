@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
+import { t } from '@/lib/i18n';
 
 interface SidebarProps {
   role: 'admin' | 'sales';
@@ -9,16 +10,16 @@ interface SidebarProps {
 }
 
 const adminLinks = [
-  { href: '/admin', label: 'Dashboard' },
-  { href: '/admin/contracts', label: 'Umowy' },
-  { href: '/admin/reservations', label: 'Rezerwacje' },
-  { href: '/admin/salespeople', label: 'Handlowcy' },
+  { href: '/admin', label: t['nav.dashboard'] },
+  { href: '/admin/contracts', label: t['nav.contracts'] },
+  { href: '/admin/reservations', label: t['nav.reservations'] },
+  { href: '/admin/salespeople', label: t['nav.salespeople'] },
 ];
 
 const salesLinks = [
-  { href: '/panel', label: 'Dashboard' },
-  { href: '/panel/contracts', label: 'Moje umowy' },
-  { href: '/panel/reservations', label: 'Moje rezerwacje' },
+  { href: '/panel', label: t['nav.dashboard'] },
+  { href: '/panel/contracts', label: t['nav.myContracts'] },
+  { href: '/panel/reservations', label: t['nav.myReservations'] },
 ];
 
 export default function Sidebar({ role, userName }: SidebarProps) {
@@ -36,7 +37,7 @@ export default function Sidebar({ role, userName }: SidebarProps) {
       <div className="p-4 border-b border-gray-700">
         <h2 className="text-lg font-bold">CT Media Group</h2>
         <p className="text-sm text-gray-400 mt-1">
-          {role === 'admin' ? 'Administrator' : userName || 'Handlowiec'}
+          {role === 'admin' ? t['role.admin'] : userName || t['role.sales']}
         </p>
       </div>
 
@@ -67,7 +68,7 @@ export default function Sidebar({ role, userName }: SidebarProps) {
           onClick={handleLogout}
           className="w-full px-3 py-2 text-sm text-gray-300 hover:text-white hover:bg-gray-800 rounded-md transition-colors text-left"
         >
-          Wyloguj się
+          {t['button.logout']}
         </button>
       </div>
     </aside>

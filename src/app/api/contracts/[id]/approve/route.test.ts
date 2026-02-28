@@ -24,7 +24,7 @@ vi.mock('@/lib/whatsapp', () => ({
 }));
 
 vi.mock('@/lib/google-sheets', () => ({
-  updateContractRow: vi.fn(),
+  updateContractRow: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock('@/lib/auth', () => ({

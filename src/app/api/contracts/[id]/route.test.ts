@@ -4,7 +4,7 @@ import { NextRequest } from 'next/server';
 // Chain mock with controllable single() responses
 const singleResults: Array<{ data: unknown; error: unknown }> = [];
 const chain: Record<string, ReturnType<typeof vi.fn>> = {};
-const methods = ['select', 'update', 'eq'];
+const methods = ['select', 'update', 'eq', 'or'];
 for (const m of methods) {
   chain[m] = vi.fn().mockImplementation(() => chain);
 }
@@ -95,7 +95,7 @@ describe('PATCH /api/contracts/[id]', () => {
   });
 
   it('updates allowed fields', async () => {
-    singleResults.push({ data: { id: 'c-1' }, error: null }); // find by token
+    singleResults.push({ data: { id: 'c-1', status: 'draft', salesperson_id: null }, error: null }); // find by token
     singleResults.push({ data: { ...mockContract, client_name: 'Updated' }, error: null }); // update
 
     const request = new NextRequest('http://localhost/api/contracts/tok-1', {
@@ -108,7 +108,7 @@ describe('PATCH /api/contracts/[id]', () => {
   });
 
   it('accepts new rental fields', async () => {
-    singleResults.push({ data: { id: 'c-1' }, error: null });
+    singleResults.push({ data: { id: 'c-1', status: 'draft', salesperson_id: null }, error: null });
     singleResults.push({ data: { ...mockContract, time_start: '08:00', delivery_address: 'Hala' }, error: null });
 
     const request = new NextRequest('http://localhost/api/contracts/tok-1', {
@@ -181,7 +181,7 @@ describe('DELETE /api/contracts/[id]', () => {
   });
 
   it('cancels contract', async () => {
-    singleResults.push({ data: { id: 'c-1' }, error: null }); // find by token
+    singleResults.push({ data: { id: 'c-1', status: 'draft', salesperson_id: null }, error: null }); // find by token
 
     const request = new NextRequest('http://localhost/api/contracts/tok-1', { method: 'DELETE' });
     const response = await DELETE(request, { params: { id: 'tok-1' } });
@@ -198,5 +198,15 @@ describe('DELETE /api/contracts/[id]', () => {
     const request = new NextRequest('http://localhost/api/contracts/550e8400-e29b-41d4-a716-446655440000', { method: 'DELETE' });
     const response = await DELETE(request, mockParams);
     expect(response.status).toBe(404);
+  });
+
+  it('returns 400 when trying to cancel a signed contract', async () => {
+    singleResults.push({ data: { id: 'c-1', status: 'signed', salesperson_id: null }, error: null });
+
+    const request = new NextRequest('http://localhost/api/contracts/tok-1', { method: 'DELETE' });
+    const response = await DELETE(request, { params: { id: 'tok-1' } });
+    expect(response.status).toBe(400);
+    const data = await response.json();
+    expect(data.error).toContain('podpisanej');
   });
 });

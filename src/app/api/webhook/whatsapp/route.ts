@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { extractMessage } from '@/lib/whatsapp';
 import { processMessage } from '@/lib/conversation-engine';
 import type { WebhookPayload } from '@/lib/whatsapp';
+import { requireEnv } from '@/lib/env';
 
-const VERIFY_TOKEN = process.env.WHATSAPP_VERIFY_TOKEN!;
+const VERIFY_TOKEN = requireEnv('WHATSAPP_VERIFY_TOKEN');
 
 // Webhook verification (GET)
 export async function GET(request: NextRequest) {

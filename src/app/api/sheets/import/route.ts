@@ -6,7 +6,7 @@ import { sendWhatsAppMessage } from '@/lib/whatsapp';
 import { requireAdmin, isAuthError } from '@/lib/auth';
 import { APP_URL } from '@/lib/config';
 
-export async function GET() {
+export async function POST() {
   const auth = await requireAdmin();
   if (isAuthError(auth)) return auth;
 

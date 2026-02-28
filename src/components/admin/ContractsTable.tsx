@@ -1,6 +1,7 @@
 'use client';
 
 import StatusBadge from './StatusBadge';
+import { t } from '@/lib/i18n';
 
 interface Contract {
   id: string;
@@ -25,7 +26,7 @@ export default function ContractsTable({ contracts, showSalesperson = true }: Co
   if (contracts.length === 0) {
     return (
       <div className="text-center py-12 text-gray-500">
-        Brak umów do wyświetlenia
+        {t['message.noContracts']}
       </div>
     );
   }
@@ -35,15 +36,15 @@ export default function ContractsTable({ contracts, showSalesperson = true }: Co
       <table className="min-w-full divide-y divide-gray-200">
         <thead className="bg-gray-50">
           <tr>
-            <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Klient</th>
-            <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Wydarzenie</th>
-            <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
+            <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">{t['table.client']}</th>
+            <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">{t['table.event']}</th>
+            <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">{t['table.status']}</th>
             {showSalesperson && (
-              <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Handlowiec</th>
+              <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">{t['table.salesperson']}</th>
             )}
-            <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Kwota</th>
-            <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Data</th>
-            <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Akcje</th>
+            <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">{t['table.amount']}</th>
+            <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">{t['table.date']}</th>
+            <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">{t['table.actions']}</th>
           </tr>
         </thead>
         <tbody className="bg-white divide-y divide-gray-200">
@@ -71,7 +72,7 @@ export default function ContractsTable({ contracts, showSalesperson = true }: Co
                   rel="noopener noreferrer"
                   className="text-blue-600 hover:text-blue-800 font-medium"
                 >
-                  Podgląd
+                  {t['button.preview']}
                 </a>
               </td>
             </tr>

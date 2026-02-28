@@ -77,6 +77,11 @@ describe('validateAmount', () => {
   it('rejects non-numeric string', () => {
     expect(validateAmount('abc')).toBe(false);
   });
+
+  it('rejects Infinity', () => {
+    expect(validateAmount(Infinity)).toBe(false);
+    expect(validateAmount(-Infinity)).toBe(false);
+  });
 });
 
 describe('validateTime', () => {

@@ -1,6 +1,8 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { VAT_RATE } from '@/lib/constants';
+import { t } from '@/lib/i18n';
 import type { Contract, ContractItem } from '@/lib/supabase';
 
 interface CatalogProduct {
@@ -105,7 +107,7 @@ export default function ContractEditor({
     const salesTotal = currentItems.filter(i => i.type === 'Sale').reduce((s, i) => s + i.total, 0);
     const fees = parseFloat(currentServiceFees) || 0;
     const netTotal = rentalTotal + salesTotal + fees;
-    const taxTotal = Math.round(netTotal * 0.23 * 100) / 100;
+    const taxTotal = Math.round(netTotal * VAT_RATE * 100) / 100;
     const grossTotal = Math.round((netTotal + taxTotal) * 100) / 100;
     const equipValue = currentItems.reduce((s, i) => s + (i.quantity * i.unit_price), 0);
 
@@ -249,6 +251,8 @@ export default function ContractEditor({
         tax_total: parseFloat(formData.tax_total) || null,
         gross_total: parseFloat(formData.gross_total) || null,
       } as Partial<Contract>);
+    } catch {
+      alert(t['error.saveFailed']);
     } finally {
       setSaving(false);
     }
@@ -258,6 +262,8 @@ export default function ContractEditor({
     setApproving(true);
     try {
       await onApprove();
+    } catch {
+      alert(t['error.approveFailed']);
     } finally {
       setApproving(false);
     }
@@ -268,69 +274,69 @@ export default function ContractEditor({
 
   return (
     <div className="bg-white shadow rounded-lg p-6 space-y-6">
-      <h2 className="text-lg font-semibold">Edycja umowy najmu</h2>
+      <h2 className="text-lg font-semibold">{t['section.editContract']}</h2>
 
       {/* Client info */}
       <div className="space-y-3">
-        <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wide">Klient</h3>
+        <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wide">{t['section.client']}</h3>
         <div>
-          <label className={labelCls}>Nazwa firmy klienta</label>
+          <label className={labelCls}>{t['label.clientName']}</label>
           <input type="text" value={formData.client_name} onChange={e => handleChange('client_name', e.target.value)} maxLength={200} className={inputCls} />
         </div>
         <div>
-          <label className={labelCls}>Adres klienta</label>
+          <label className={labelCls}>{t['label.clientAddress']}</label>
           <input type="text" value={formData.client_address} onChange={e => handleChange('client_address', e.target.value)} maxLength={500} className={inputCls} />
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className={labelCls}>NIP klienta</label>
-            <input type="text" value={formData.client_nip} onChange={e => handleChange('client_nip', e.target.value)} maxLength={20} className={inputCls} placeholder="Opcjonalnie" />
+            <label className={labelCls}>{t['label.clientNip']}</label>
+            <input type="text" value={formData.client_nip} onChange={e => handleChange('client_nip', e.target.value)} maxLength={20} className={inputCls} placeholder={t['placeholder.optional']} />
           </div>
           <div>
-            <label className={labelCls}>Oznaczenie klienta</label>
-            <input type="text" value={formData.client_designation} onChange={e => handleChange('client_designation', e.target.value)} className={inputCls} placeholder="Opcjonalnie" />
+            <label className={labelCls}>{t['label.clientDesignation']}</label>
+            <input type="text" value={formData.client_designation} onChange={e => handleChange('client_designation', e.target.value)} className={inputCls} placeholder={t['placeholder.optional']} />
           </div>
         </div>
         <div>
-          <label className={labelCls}>Telefon klienta</label>
-          <input type="tel" value={formData.client_phone} onChange={e => handleChange('client_phone', e.target.value)} maxLength={15} className={inputCls} placeholder="np. 48500123456" />
+          <label className={labelCls}>{t['label.clientPhone']}</label>
+          <input type="tel" value={formData.client_phone} onChange={e => handleChange('client_phone', e.target.value)} maxLength={15} className={inputCls} placeholder={t['placeholder.phoneExample']} />
         </div>
       </div>
 
       {/* Event & rental period */}
       <div className="space-y-3">
-        <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wide">Wydarzenie</h3>
+        <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wide">{t['section.event']}</h3>
         <div>
-          <label className={labelCls}>Nazwa wydarzenia</label>
+          <label className={labelCls}>{t['label.eventName']}</label>
           <input type="text" value={formData.event_name} onChange={e => handleChange('event_name', e.target.value)} maxLength={200} className={inputCls} />
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className={labelCls}>Data rozpoczęcia</label>
+            <label className={labelCls}>{t['label.dateStart']}</label>
             <input type="date" value={formData.date_start} onChange={e => handleChange('date_start', e.target.value)} className={inputCls} />
           </div>
           <div>
-            <label className={labelCls}>Godzina rozpoczęcia</label>
+            <label className={labelCls}>{t['label.timeStart']}</label>
             <input type="time" value={formData.time_start} onChange={e => handleChange('time_start', e.target.value)} className={inputCls} />
           </div>
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className={labelCls}>Data zakończenia</label>
+            <label className={labelCls}>{t['label.dateEnd']}</label>
             <input type="date" value={formData.date_end} onChange={e => handleChange('date_end', e.target.value)} className={inputCls} />
           </div>
           <div>
-            <label className={labelCls}>Godzina zakończenia</label>
+            <label className={labelCls}>{t['label.timeEnd']}</label>
             <input type="time" value={formData.time_end} onChange={e => handleChange('time_end', e.target.value)} className={inputCls} />
           </div>
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className={labelCls}>Adres dostawy</label>
-            <input type="text" value={formData.delivery_address} onChange={e => handleChange('delivery_address', e.target.value)} className={inputCls} placeholder="Opcjonalnie" />
+            <label className={labelCls}>{t['label.deliveryAddress']}</label>
+            <input type="text" value={formData.delivery_address} onChange={e => handleChange('delivery_address', e.target.value)} className={inputCls} placeholder={t['placeholder.optional']} />
           </div>
           <div>
-            <label className={labelCls}>Oferta ważna do</label>
+            <label className={labelCls}>{t['label.offerValidUntil']}</label>
             <input type="date" value={formData.offer_valid_until} onChange={e => handleChange('offer_valid_until', e.target.value)} className={inputCls} />
           </div>
         </div>
@@ -339,9 +345,9 @@ export default function ContractEditor({
       {/* Items */}
       <div className="space-y-3">
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wide">Pozycje cennika</h3>
+          <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wide">{t['section.items']}</h3>
           <button onClick={() => setShowItems(!showItems)} className="text-xs text-blue-600 hover:text-blue-800">
-            {showItems ? 'Zwiń' : 'Rozwiń'} ({items.length})
+            {showItems ? t['button.collapse'] : t['button.expand']} ({items.length})
           </button>
         </div>
 
@@ -351,31 +357,31 @@ export default function ContractEditor({
               <div key={i} className="border border-gray-200 rounded-md p-3 space-y-2 bg-gray-50">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-medium text-gray-500">Pozycja {i + 1}</span>
-                  <button onClick={() => removeItem(i)} className="text-xs text-red-600 hover:text-red-800">Usuń</button>
+                  <button onClick={() => removeItem(i)} className="text-xs text-red-600 hover:text-red-800">{t['button.delete']}</button>
                 </div>
-                <input type="text" placeholder="Nazwa elementu" value={item.name} onChange={e => handleItemChange(i, 'name', e.target.value)} className={inputCls} />
+                <input type="text" placeholder={t['placeholder.itemName']} value={item.name} onChange={e => handleItemChange(i, 'name', e.target.value)} className={inputCls} />
                 <div className="grid grid-cols-2 gap-2">
-                  <input type="text" placeholder="Kategoria" value={item.category} onChange={e => handleItemChange(i, 'category', e.target.value)} className={inputCls} />
+                  <input type="text" placeholder={t['label.category']} value={item.category} onChange={e => handleItemChange(i, 'category', e.target.value)} className={inputCls} />
                   <select value={item.type} onChange={e => handleItemChange(i, 'type', e.target.value)} className={inputCls}>
-                    <option value="Rental">Najem</option>
-                    <option value="Sale">Sprzedaż</option>
+                    <option value="Rental">{t['type.rental']}</option>
+                    <option value="Sale">{t['type.sale']}</option>
                   </select>
                 </div>
                 <div className="grid grid-cols-4 gap-2">
                   <div>
-                    <label className="text-xs text-gray-500">Ilość</label>
+                    <label className="text-xs text-gray-500">{t['label.quantity']}</label>
                     <input type="number" min="1" value={item.quantity} onChange={e => handleItemChange(i, 'quantity', parseFloat(e.target.value) || 0)} className={inputCls} />
                   </div>
                   <div>
-                    <label className="text-xs text-gray-500">Dni</label>
+                    <label className="text-xs text-gray-500">{t['label.days']}</label>
                     <input type="number" min="1" value={item.days} onChange={e => handleItemChange(i, 'days', parseFloat(e.target.value) || 0)} className={inputCls} />
                   </div>
                   <div>
-                    <label className="text-xs text-gray-500">Cena jedn.</label>
+                    <label className="text-xs text-gray-500">{t['label.unitPrice']}</label>
                     <input type="number" min="0" step="0.01" value={item.unit_price} onChange={e => handleItemChange(i, 'unit_price', parseFloat(e.target.value) || 0)} className={inputCls} />
                   </div>
                   <div>
-                    <label className="text-xs text-gray-500">Suma</label>
+                    <label className="text-xs text-gray-500">{t['label.total']}</label>
                     <input type="number" value={item.total} readOnly className={`${inputCls} bg-gray-100`} />
                   </div>
                 </div>
@@ -383,10 +389,10 @@ export default function ContractEditor({
             ))}
             <div className="flex gap-2">
               <button onClick={addItem} className="flex-1 px-3 py-2 text-sm text-blue-600 border border-dashed border-blue-300 rounded-md hover:bg-blue-50">
-                + Dodaj pozycję
+                {t['button.addItem']}
               </button>
               <button onClick={handleOpenCatalog} className="flex-1 px-3 py-2 text-sm text-green-600 border border-dashed border-green-300 rounded-md hover:bg-green-50">
-                + Dodaj z katalogu
+                {t['button.addFromCatalog']}
               </button>
             </div>
           </div>
@@ -407,8 +413,8 @@ export default function ContractEditor({
         {showCatalog && (
           <div className="border border-green-200 rounded-md p-3 bg-green-50 space-y-3">
             <div className="flex items-center justify-between">
-              <span className="text-sm font-medium text-green-800">Katalog produktów</span>
-              <button onClick={() => setShowCatalog(false)} className="text-xs text-gray-500 hover:text-gray-700">Zamknij</button>
+              <span className="text-sm font-medium text-green-800">{t['section.productCatalog']}</span>
+              <button onClick={() => setShowCatalog(false)} className="text-xs text-gray-500 hover:text-gray-700">{t['button.close']}</button>
             </div>
             <div className="flex gap-2">
               <select
@@ -416,23 +422,23 @@ export default function ContractEditor({
                 onChange={e => handleCatalogCategory(e.target.value)}
                 className="px-2 py-1.5 border border-gray-300 rounded-md text-sm flex-shrink-0"
               >
-                <option value="">Wszystkie kategorie</option>
+                <option value="">{t['section.allCategories']}</option>
                 {catalogCategories.map(c => (
                   <option key={c} value={c}>{c}</option>
                 ))}
               </select>
               <input
                 type="text"
-                placeholder="Szukaj..."
+                placeholder={t['placeholder.search']}
                 value={catalogSearch}
                 onChange={e => handleCatalogSearch(e.target.value)}
                 className="flex-1 px-2 py-1.5 border border-gray-300 rounded-md text-sm"
               />
             </div>
             <div className="max-h-48 overflow-y-auto space-y-1">
-              {catalogLoading && <p className="text-xs text-gray-500 text-center py-2">Ładowanie...</p>}
+              {catalogLoading && <p className="text-xs text-gray-500 text-center py-2">{t['loading.generic']}</p>}
               {!catalogLoading && catalogProducts.length === 0 && (
-                <p className="text-xs text-gray-500 text-center py-2">Brak produktów</p>
+                <p className="text-xs text-gray-500 text-center py-2">{t['message.noProducts']}</p>
               )}
               {!catalogLoading && catalogProducts.map(p => (
                 <div key={p.id} className="flex items-center justify-between bg-white rounded px-2 py-1.5 text-sm">
@@ -446,7 +452,7 @@ export default function ContractEditor({
                       onClick={() => addFromCatalog(p)}
                       className="px-2 py-0.5 text-xs bg-green-600 text-white rounded hover:bg-green-700"
                     >
-                      Dodaj
+                      {t['button.add']}
                     </button>
                   </div>
                 </div>
@@ -458,43 +464,43 @@ export default function ContractEditor({
 
       {/* Pricing summary */}
       <div className="space-y-3">
-        <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wide">Podsumowanie cenowe</h3>
+        <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wide">{t['section.pricingSummary']}</h3>
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className={labelCls}>Wartość sprzętu (zł)</label>
+            <label className={labelCls}>{t['label.equipmentValue']}</label>
             <input type="number" step="0.01" value={formData.equipment_value} readOnly className={`${inputCls} bg-gray-100`} />
           </div>
           <div>
-            <label className={labelCls}>Waga (kg)</label>
+            <label className={labelCls}>{t['label.equipmentWeight']}</label>
             <input type="number" step="0.01" value={formData.equipment_weight} onChange={e => handleChange('equipment_weight', e.target.value)} className={inputCls} />
           </div>
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className={labelCls}>Netto wynajem</label>
+            <label className={labelCls}>{t['label.netRental']}</label>
             <input type="number" step="0.01" value={formData.net_rental} readOnly className={`${inputCls} bg-gray-100`} />
           </div>
           <div>
-            <label className={labelCls}>Netto sprzedaż</label>
+            <label className={labelCls}>{t['label.netSales']}</label>
             <input type="number" step="0.01" value={formData.net_sales} readOnly className={`${inputCls} bg-gray-100`} />
           </div>
         </div>
         <div className="grid grid-cols-3 gap-3">
           <div>
-            <label className={labelCls}>Opłaty serwisowe</label>
+            <label className={labelCls}>{t['label.serviceFees']}</label>
             <input type="number" step="0.01" value={formData.service_fees} onChange={e => handleChange('service_fees', e.target.value)} className={inputCls} />
           </div>
           <div>
-            <label className={labelCls}>Netto łącznie</label>
+            <label className={labelCls}>{t['label.netTotal']}</label>
             <input type="number" step="0.01" value={formData.net_total} readOnly className={`${inputCls} bg-gray-100`} />
           </div>
           <div>
-            <label className={labelCls}>Podatek (23%)</label>
+            <label className={labelCls}>{t['label.taxRate']}</label>
             <input type="number" step="0.01" value={formData.tax_total} readOnly className={`${inputCls} bg-gray-100`} />
           </div>
         </div>
         <div>
-          <label className={`${labelCls} font-bold`}>Brutto łącznie (zł)</label>
+          <label className={`${labelCls} font-bold`}>{t['label.grossTotal']}</label>
           <input type="number" step="0.01" value={formData.gross_total} readOnly className={`${inputCls} bg-gray-100 font-bold`} />
         </div>
       </div>
@@ -502,13 +508,13 @@ export default function ContractEditor({
       {/* Actions */}
       <div className="flex flex-col gap-3">
         <button onClick={handleSave} disabled={saving} className="w-full px-4 py-2 text-sm font-medium text-white bg-gray-600 rounded-md hover:bg-gray-700 disabled:opacity-50">
-          {saving ? 'Zapisywanie...' : 'Zapisz zmiany i regeneruj'}
+          {saving ? t['button.saving'] : t['button.saveAndRegenerate']}
         </button>
         <button onClick={handleApprove} disabled={approving} className="w-full px-4 py-2 text-sm font-medium text-white bg-green-600 rounded-md hover:bg-green-700 disabled:opacity-50">
-          {approving ? 'Zatwierdzanie...' : 'Zatwierdź i wyślij do klienta'}
+          {approving ? t['button.approving'] : t['button.approveAndSend']}
         </button>
         <button onClick={onReject} className="w-full px-4 py-2 text-sm font-medium text-red-600 bg-white border border-red-300 rounded-md hover:bg-red-50">
-          Odrzuć umowę
+          {t['button.rejectContract']}
         </button>
       </div>
     </div>

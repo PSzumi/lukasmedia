@@ -116,6 +116,44 @@ describe('numberToWords', () => {
   it('converts 1000 to "tysiąc PLN"', () => {
     expect(numberToWords(1000)).toBe('tysiąc PLN');
   });
+
+  it('converts 10000 to "dziesięć tysięcy PLN"', () => {
+    expect(numberToWords(10000)).toBe('dziesięć tysięcy PLN');
+  });
+
+  it('converts 25000 to correct words', () => {
+    expect(numberToWords(25000)).toBe('dwadzieścia pięć tysięcy PLN');
+  });
+
+  it('converts 0.50 to "zero PLN 50/100"', () => {
+    expect(numberToWords(0.50)).toBe('zero PLN 50/100');
+  });
+
+  it('handles 99.995 without producing 100/100', () => {
+    const result = numberToWords(99.995);
+    expect(result).toBe('sto PLN');
+    expect(result).not.toContain('100/100');
+  });
+
+  it('converts 12000 to "dwanaście tysięcy PLN"', () => {
+    expect(numberToWords(12000)).toBe('dwanaście tysięcy PLN');
+  });
+
+  it('converts 21000 to "dwadzieścia jeden tysięcy PLN"', () => {
+    expect(numberToWords(21000)).toBe('dwadzieścia jeden tysięcy PLN');
+  });
+
+  it('converts 5000 to "pięć tysięcy PLN"', () => {
+    expect(numberToWords(5000)).toBe('pięć tysięcy PLN');
+  });
+
+  it('returns "---" for negative numbers', () => {
+    expect(numberToWords(-1)).toBe('---');
+  });
+
+  it('returns "---" for Infinity', () => {
+    expect(numberToWords(Infinity)).toBe('---');
+  });
 });
 
 describe('generateContractHtml', () => {

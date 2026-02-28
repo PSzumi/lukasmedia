@@ -36,7 +36,7 @@ vi.mock('./contract-generator', () => ({
 vi.mock('./validation', async (importOriginal) => importOriginal());
 
 vi.mock('./google-sheets', () => ({
-  appendContractRow: vi.fn(),
+  appendContractRow: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock('uuid', () => ({
@@ -90,7 +90,7 @@ describe('createContract', () => {
       event_name: 'X',
       date_start: 'bad-date',
       date_end: '2026-06-30',
-    })).rejects.toThrow('Nieprawidłowy format daty');
+    })).rejects.toThrow(ContractValidationError);
   });
 
   it('throws ContractValidationError for invalid amount', async () => {
@@ -100,7 +100,7 @@ describe('createContract', () => {
       amount: -10,
       date_start: '2026-01-01',
       date_end: '2026-06-30',
-    })).rejects.toThrow('Kwota musi');
+    })).rejects.toThrow(ContractValidationError);
   });
 
   it('throws ContractValidationError for invalid time', async () => {
@@ -110,7 +110,7 @@ describe('createContract', () => {
       date_start: '2026-01-01',
       date_end: '2026-06-30',
       time_start: '25:00',
-    })).rejects.toThrow('Nieprawidłowy format godziny');
+    })).rejects.toThrow(ContractValidationError);
   });
 
   it('throws ContractValidationError for invalid items', async () => {
@@ -120,7 +120,7 @@ describe('createContract', () => {
       date_start: '2026-01-01',
       date_end: '2026-06-30',
       items: [{ name: '' }],
-    })).rejects.toThrow('Nieprawidłowy format pozycji');
+    })).rejects.toThrow(ContractValidationError);
   });
 
   it('auto-calculates amount from items if not provided', async () => {

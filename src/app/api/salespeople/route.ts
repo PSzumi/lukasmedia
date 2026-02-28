@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabase } from '@/lib/supabase';
 import { requireAdmin, isAuthError } from '@/lib/auth';
+import { createSalespersonSchema, formatZodError } from '@/lib/schemas';
+import { t } from '@/lib/i18n';
 
 export async function GET() {
   const auth = await requireAdmin();
@@ -11,7 +13,7 @@ export async function GET() {
     .order('name');
 
   if (error) {
-    return NextResponse.json({ error: 'Nie udało się pobrać handlowców' }, { status: 500 });
+    return NextResponse.json({ error: t['error.salespeople.fetchFailed'] }, { status: 500 });
   }
 
   return NextResponse.json(data);
@@ -23,19 +25,18 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json();
-    const { name, phone } = body;
 
-    if (!name || !phone) {
-      return NextResponse.json(
-        { error: 'Imię i telefon są wymagane' },
-        { status: 400 }
-      );
+    const parsed = createSalespersonSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json({ error: formatZodError(parsed.error) }, { status: 400 });
     }
+
+    const { name, phone } = parsed.data;
 
     const digits = phone.replace(/[^0-9]/g, '');
     if (digits.length < 9) {
       return NextResponse.json(
-        { error: 'Nieprawidłowy numer telefonu' },
+        { error: t['error.validation.invalidPhone'] },
         { status: 400 }
       );
     }
@@ -49,15 +50,15 @@ export async function POST(request: NextRequest) {
     if (error) {
       if (error.code === '23505') {
         return NextResponse.json(
-          { error: 'Handlowiec z tym numerem telefonu już istnieje' },
+          { error: t['error.salespeople.phoneExists'] },
           { status: 409 }
         );
       }
-      return NextResponse.json({ error: 'Nie udało się dodać handlowca' }, { status: 500 });
+      return NextResponse.json({ error: t['error.salespeople.createFailed'] }, { status: 500 });
     }
 
     return NextResponse.json(data, { status: 201 });
   } catch {
-    return NextResponse.json({ error: 'Wewnętrzny błąd serwera' }, { status: 500 });
+    return NextResponse.json({ error: t['error.internal'] }, { status: 500 });
   }
 }
